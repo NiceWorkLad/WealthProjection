@@ -257,8 +257,17 @@
       showBanner("Couldn't import that file: " + err.message);
     }
   });
-  $("#resetBtn").addEventListener("click", () => {
-    if (!window.confirm("Reset everything to the example accounts?")) return;
+  // Two-click reset (no confirm() — it's blocked in sandboxed frames)
+  let resetTimer = null;
+  $("#resetBtn").addEventListener("click", (ev) => {
+    const btn = ev.currentTarget;
+    if (!resetTimer) {
+      btn.textContent = "Click again to reset";
+      resetTimer = setTimeout(() => { btn.textContent = "Reset"; resetTimer = null; }, 3000);
+      return;
+    }
+    clearTimeout(resetTimer); resetTimer = null;
+    btn.textContent = "Reset";
     state = defaultState();
     boot();
   });

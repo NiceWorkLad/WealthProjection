@@ -484,6 +484,7 @@ tr.short td:first-child { box-shadow: inset .3em 0 0 var(--accent); }
 
 /* tablets: one header row (icon-only secondary buttons), bigger touch targets */
 @media (max-width: 1100px) {
+  .bar { position: static; } /* small screens: the header scrolls away with the page */
   .brand .sub { display: none; }
   .bar-inner .btn:not(.primary):not(.confirm) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: inset(50%); white-space: nowrap; }
   .bar-inner .btn { padding: 8px 10px; }
@@ -495,23 +496,14 @@ tr.short td:first-child { box-shadow: inset .3em 0 0 var(--accent); }
 
 /* phones */
 @media (max-width: 640px) {
-  /* the header scrolls away; the page tabs sit at the bottom, in thumb reach */
-  .bar { position: static; }
   .bar-inner { padding-block: 10px; gap: 8px; }
   .brand { flex-basis: 100%; }
   .brand b { font-size: 17px; }
   .bar-inner .btn, .bar-inner label.btn { flex: 1; justify-content: center; padding: 8px 6px; }
   .bar-inner .btn.primary > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: inset(50%); white-space: nowrap; }
-  .tabs {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; order: 0;
-    border: 0; border-top: 1px solid var(--line); background: var(--chrome);
-    padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 -6px 20px var(--shadow);
-  }
-  .tabs a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; padding: 8px 4px 9px; font-size: 12px; font-weight: 700; border-right: 1px solid var(--hair); }
-  .tabs a .i { width: 20px; height: 20px; }
-  .tabs a[aria-current="page"] { background: var(--chrome); color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
-  body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
-  body.chart-full .tabs { display: none; }
+  /* page tabs: their own full-width row at the bottom of the header */
+  .tabs { order: 10; flex-basis: 100%; }
+  .tabs a { flex: 1; justify-content: center; padding: 10px 6px; font-weight: 700; }
 
   /* edge to edge: the side gutters go to the content */
   .layout { padding: 8px 0 20px; }

@@ -23,7 +23,8 @@
 
   function render(svg, tooltip, o) {
     // series: [{ name, color, values: nominal value per row }], drawn bottom → top
-    const { rows, series, basis, target, markers = [], ranOutAge, fmt, fmtShort, tooltipExtra } = o;
+    // debt: optional { name, values } drawn as a hatched band below zero (e.g. mortgage owed)
+    const { rows, series, debt, basis, target, markers = [], ranOutAge, fmt, fmtShort, tooltipExtra, totalLabel = "Total" } = o;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
     const W = svg.clientWidth, H = svg.clientHeight;
@@ -45,24 +46,35 @@
     // In today's money the target is flat, so always show it. In future money it
     // inflates away; don't let it squash the bands — it's clipped instead.
     const targetForScale = basis === "real" ? maxTarget : Math.min(maxTarget, Math.max(maxTotal * 1.5, targets[0] || 0));
-    const yMax = niceMax(Math.max(maxTotal, targetForScale) * 1.04);
+    const debts = debt ? rows.map((r, i) => Math.max(0, debt.values[i]) * scale(r)) : null;
+    const maxDebt = debts ? Math.max(0, ...debts) : 0;
+
+    // one tick step shared above and below zero, so 0 always sits on a gridline
+    const top = Math.max(maxTotal, targetForScale) * 1.04;
+    const range = top + maxDebt * 1.04;
+    const yStep = niceMax(range / 5);
+    const yMax = Math.max(yStep, Math.ceil(top / yStep) * yStep);
+    const yMin = maxDebt > 0 ? -Math.ceil((maxDebt * 1.04) / yStep) * yStep : 0;
 
     const a0 = rows[0].age, a1 = rows[rows.length - 1].age;
     const x = (age) => M.left + ((age - a0) / (a1 - a0)) * pw;
-    const y = (v) => M.top + ph - (v / yMax) * ph;
+    const y = (v) => M.top + ph - ((v - yMin) / (yMax - yMin)) * ph;
     const clipId = "plotclip";
     const defs = el("defs", {}, svg);
     const cp = el("clipPath", { id: clipId }, defs);
     el("rect", { x: M.left, y: M.top - 1, width: pw, height: ph + 2 }, cp);
+    // hatched texture for debt, so it reads as "owed" without relying on colour
+    const pat = el("pattern", { id: "debtHatch", patternUnits: "userSpaceOnUse", width: 7, height: 7, patternTransform: "rotate(45)" }, defs);
+    el("rect", { width: 7, height: 7, style: "fill:var(--debt-bg)" }, pat);
+    el("line", { x1: 0, y1: 0, x2: 0, y2: 7, style: "stroke:var(--debt);stroke-width:2.5" }, pat);
 
     // grid + y axis
     const g = el("g", {}, svg);
-    const ticks = 5;
-    for (let i = 0; i <= ticks; i++) {
-      const v = (yMax / ticks) * i, yy = y(v);
-      el("line", { x1: M.left, x2: W - M.right, y1: yy, y2: yy, class: i ? "gridline" : "baseline" }, g);
+    for (let v = yMin; v <= yMax + yStep / 2; v += yStep) {
+      const vv = Math.abs(v) < yStep / 1e6 ? 0 : v, yy = y(vv);
+      if (vv !== 0) el("line", { x1: M.left, x2: W - M.right, y1: yy, y2: yy, class: "gridline" }, g);
       const t = el("text", { x: M.left - 8, y: yy + 4, "text-anchor": "end" }, g);
-      t.textContent = fmtShort(v);
+      t.textContent = vv < 0 ? "−" + fmtShort(-vv) : fmtShort(vv);
     }
     // x axis (ages)
     const span = a1 - a0;
@@ -95,6 +107,30 @@
       const edge = "M" + top.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L");
       el("path", { d: edge, class: "band", fill: "none" }, bands);
     });
+
+    // debt below zero
+    if (debts && maxDebt > 0) {
+      const topEdge = rows.map((r) => [x(r.age), y(0)]);
+      const botEdge = rows.map((r, i) => [x(r.age), y(-debts[i])]);
+      const d = "M" + topEdge.concat(botEdge.slice().reverse()).map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
+      el("path", { d, style: "fill:url(#debtHatch)" }, bands);
+      el("path", { d: "M" + botEdge.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"), class: "debt-edge", fill: "none" }, bands);
+      // label at the deepest point
+      let bi = 0;
+      debts.forEach((v, i) => { if (v > debts[bi]) bi = i; });
+      if (y(-debts[bi]) - y(0) > 18) {
+        const xx = Math.min(Math.max(x(rows[bi].age) + 40, M.left + 60), W - M.right - 60);
+        const yy = (y(0) + y(-debts[Math.min(rows.length - 1, bi + 2)])) / 2 + 4;
+        const pill = el("rect", { class: "label-pill", rx: 5, ry: 5 }, svg);
+        const t = el("text", { x: xx, y: yy, "text-anchor": "middle", class: "direct-label" }, svg);
+        t.textContent = debt.name;
+        const bb = t.getBBox();
+        pill.setAttribute("x", bb.x - 6); pill.setAttribute("y", bb.y - 2);
+        pill.setAttribute("width", bb.width + 12); pill.setAttribute("height", bb.height + 4);
+      }
+    }
+    // zero line on top of the bands
+    el("line", { x1: M.left, x2: W - M.right, y1: y(0), y2: y(0), class: "zero-line" }, svg);
 
     // direct labels (≤ 4 accounts), placed where each band is thickest
     if (series.length <= 4) {
@@ -157,7 +193,10 @@
         parts.push(`<div class="t-row"><span class="key" style="background:${series[k].color}"></span>` +
           `<span>${esc(series[k].name)}</span><span class="n">${fmt(vals[i][k])}</span></div>`);
       }
-      parts.push(`<div class="t-row t-total"><span>Total</span><span class="n">${fmt(cum[i][series.length])}</span></div>`);
+      if (debts && debts[i] > 0) {
+        parts.push(`<div class="t-row"><span class="key hatch"></span><span>${esc(debt.name)}</span><span class="n">−${fmt(debts[i])}</span></div>`);
+      }
+      parts.push(`<div class="t-row t-total"><span>${esc(totalLabel)}</span><span class="n">${fmt(cum[i][series.length])}</span></div>`);
       if (tooltipExtra) parts.push(tooltipExtra(i, scale(r)));
       if (target) parts.push(`<div class="t-row"><span>FIRE number</span><span class="n">${fmt(targets[i])}</span></div>`);
       if (r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} that year</div>`);

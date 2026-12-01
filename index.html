@@ -25,6 +25,23 @@
   <main class="layout">
     <!-- Inputs -->
     <aside class="inputs">
+      <section class="panel" id="overviewPanel">
+        <div class="panel-head">
+          <h2>Overview</h2>
+          <div class="add-row">
+            <button type="button" class="btn" id="addGroupBtn">New group</button>
+            <select id="addType" aria-label="Account type to add"></select>
+            <button type="button" class="btn primary" id="addBtn">Add account</button>
+          </div>
+        </div>
+        <p class="hint">Drag <span class="grip-inline" aria-hidden="true">⋮⋮</span> to reorder accounts or move them between groups. Click a colour dot to change it, or a name to edit the account. Top to bottom is the order money is spent in retirement.</p>
+        <div class="ov-cols" aria-hidden="true">
+          <span></span><span>Account</span><span>Balance</span><span>Monthly</span><span>Growth</span><span id="ovAtLabel">At retirement</span><span></span>
+        </div>
+        <div id="overview" class="overview"></div>
+        <div id="ovTotal" class="ov-total"></div>
+      </section>
+
       <section class="panel">
         <h2>You</h2>
         <div class="grid4">
@@ -68,14 +85,11 @@
 
       <section class="panel">
         <div class="panel-head">
-          <h2>Accounts</h2>
-          <div class="add-row">
-            <select id="addType" aria-label="Account type to add"></select>
-            <button type="button" class="btn primary" id="addBtn">Add account</button>
-          </div>
+          <h2>Account details</h2>
+          <button type="button" class="btn ghost" id="expandAllBtn">Open all</button>
         </div>
-        <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Use ↑ ↓ to set the order.</p>
-        <ol id="accounts" class="accounts"></ol>
+        <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Set the order in the Overview.</p>
+        <div id="accounts" class="accounts"></div>
       </section>
 
       <section class="panel" id="homePanel">
@@ -127,6 +141,10 @@
             <button type="button" data-basis="real" aria-pressed="true">Today's money</button>
             <button type="button" data-basis="nominal" aria-pressed="false">Future money</button>
           </div>
+          <div class="seg" role="group" aria-label="Chart by" id="byToggle">
+            <button type="button" data-by="accounts" aria-pressed="true">Accounts</button>
+            <button type="button" data-by="groups" aria-pressed="false">Groups</button>
+          </div>
           <div class="seg" role="group" aria-label="View">
             <button type="button" data-view="chart" aria-pressed="true">Chart</button>
             <button type="button" data-view="table" aria-pressed="false">Table</button>
@@ -134,7 +152,7 @@
         </div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
-          <label class="switch small" id="showHomeWrap"><input type="checkbox" id="showHome"> Show home equity</label>
+          <label class="switch small" id="showHomeWrap"><input type="checkbox" id="showHome"> Show home &amp; mortgage</label>
         </div>
         <div id="chartWrap" class="chart-wrap">
           <svg id="chart" role="img" aria-label="Stacked area chart of projected wealth by account"></svg>
@@ -147,16 +165,17 @@
   </main>
 
   <template id="accountTpl">
-    <li class="account">
+    <article class="account">
       <div class="acc-head">
+        <button type="button" class="icon caret" data-act="toggle" aria-label="Show or hide details" aria-expanded="false">▸</button>
         <input class="acc-name" data-field="name" aria-label="Account name">
         <select class="acc-type" data-field="type" aria-label="Account type"></select>
+        <select class="acc-group" data-field="groupId" aria-label="Group"></select>
         <div class="acc-tools">
-          <button type="button" class="icon" data-act="up" aria-label="Move up">↑</button>
-          <button type="button" class="icon" data-act="down" aria-label="Move down">↓</button>
           <button type="button" class="icon danger" data-act="remove" aria-label="Remove account">✕</button>
         </div>
       </div>
+      <div class="acc-body">
 
       <div class="grid4">
         <label class="field">Balance
@@ -209,11 +228,19 @@
         </div>
       </div>
 
+      </div>
       <div class="acc-result"></div>
-    </li>
+    </article>
   </template>
 
+  <div id="colourPop" class="colour-pop" role="dialog" aria-label="Choose a colour" hidden>
+    <div class="cp-title"></div>
+    <div class="cp-swatches"></div>
+    <div class="cp-note">Picking a colour that's in use swaps the two.</div>
+  </div>
+
   <script src="js/engine.js"></script>
+  <script src="js/groups.js"></script>
   <script src="js/chart.js"></script>
   <script src="js/app.js"></script>
 </body>

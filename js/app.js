@@ -3,8 +3,10 @@
   "use strict";
   const E = window.WealthEngine;
   const C = window.WealthChart;
+  const G = window.WealthGroups;
   const STORE_KEY = "wealthprojection:v1";
   const MAX_ACCOUNTS = 8; // one fixed colour slot each
+  const MAX_GROUPS = 8;
   const OPTIONAL = new Set(["bonusCap", "stopAge", "accessAge", "otherIncomeAge", "cashOutAge", "cashOutAmount", "buyAge"]);
   const PRESET_FIELDS = ["growth", "fee", "bonus", "bonusCap", "stopAge", "accessAge", "earlyPenalty", "cashOutToHome", "includeInDrawdown"];
   const $ = (s, r = document) => r.querySelector(s);
@@ -17,6 +19,8 @@
     return {
       id: nextId++,
       slot: null,
+      groupId: null,
+      open: false,
       type,
       name: p.label,
       balance: 0,
@@ -37,6 +41,13 @@
     };
   }
 
+  const newGroupId = () => {
+    const used = new Set(state.groups.map((g) => g.id));
+    let n = 1;
+    while (used.has("g" + n)) n++;
+    return "g" + n;
+  };
+
   const HOME_DEFAULTS = {
     enabled: false, buyAge: "", price: 250000, growth: 3, extraDeposit: 0,
     loan: 0, rate: 4.5, termYears: 25, overpay: 0,
@@ -44,31 +55,29 @@
 
   function defaultState() {
     nextId = 1;
-    const s = {
+    const groups = [
+      { id: "g1", name: "Investing", slot: 1, collapsed: false },
+      { id: "g2", name: "House", slot: 2, collapsed: false },
+      { id: "g3", name: "Safety net", slot: 4, collapsed: false },
+    ];
+    const accounts = [
+      makeAccount("isa", { balance: 5000, monthly: 300, groupId: "g1" }),
+      makeAccount("lisa", { balance: 3000, monthly: 333, cashOutAge: 33, groupId: "g2" }),
+      makeAccount("pension", { balance: 8000, monthly: 250, contribGrowth: 2, groupId: "g1" }),
+      makeAccount("cash", { name: "Emergency fund", balance: 3000, monthly: 0, groupId: "g3" }),
+    ];
+    G.assignSlots(accounts);
+    return {
       settings: {
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
         currency: "£", otherIncome: 12000, otherIncomeAge: 67,
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
       },
-      accounts: [
-        makeAccount("isa", { balance: 5000, monthly: 300 }),
-        makeAccount("lisa", { balance: 3000, monthly: 333, cashOutAge: 33 }),
-        makeAccount("pension", { balance: 8000, monthly: 250, contribGrowth: 2 }),
-        makeAccount("cash", { name: "Emergency fund", balance: 3000, monthly: 0 }),
-      ],
-      ui: { basis: "real", view: "chart", showHome: true },
+      accounts: G.ordered(accounts, groups),
+      groups,
+      ui: { basis: "real", view: "chart", showHome: true, chartBy: "accounts" },
     };
-    assignSlots(s.accounts);
-    return s;
-  }
-
-  function assignSlots(accounts) {
-    const used = new Set(accounts.map((a) => a.slot).filter(Boolean));
-    for (const a of accounts) {
-      if (a.slot && a.slot >= 1 && a.slot <= 8) continue;
-      for (let k = 1; k <= 8; k++) if (!used.has(k)) { a.slot = k; used.add(k); break; }
-    }
   }
 
   function load() {
@@ -94,20 +103,28 @@
     const savedHome = obj.settings && obj.settings.home;
     settings.home = { ...HOME_DEFAULTS, ...(savedHome && typeof savedHome === "object" ? savedHome : {}) };
     settings.home.enabled = !!(savedHome && savedHome.enabled);
+
+    // groups (files from before grouping have none)
+    const seenIds = new Set();
+    const groups = (Array.isArray(obj.groups) ? obj.groups : []).slice(0, MAX_GROUPS)
+      .filter((g) => g && typeof g.id === "string" && !seenIds.has(g.id) && seenIds.add(g.id))
+      .map((g) => ({ id: g.id.slice(0, 20), name: String(g.name || "Group").slice(0, 40), slot: g.slot, collapsed: !!g.collapsed }));
+    G.assignSlots(groups);
+    const groupIds = new Set(groups.map((g) => g.id));
+
     nextId = 1;
     const accounts = obj.accounts.slice(0, MAX_ACCOUNTS).map((a) => {
       const type = E.PRESETS[a.type] ? a.type : "custom";
       const acc = makeAccount(type);
       for (const k of Object.keys(acc)) if (k !== "id" && a[k] !== undefined) acc[k] = a[k];
       acc.name = String(acc.name).slice(0, 60);
-      acc.slot = Number.isInteger(acc.slot) ? acc.slot : null;
+      acc.groupId = groupIds.has(acc.groupId) ? acc.groupId : null;
+      acc.open = !!acc.open;
       return acc;
     });
-    const seen = new Set();
-    for (const a of accounts) { if (seen.has(a.slot)) a.slot = null; else seen.add(a.slot); }
-    assignSlots(accounts);
+    G.assignSlots(accounts);
     const ui = { ...d.ui, ...(obj.ui || {}) };
-    return { settings, accounts, ui };
+    return { settings, accounts: G.ordered(accounts, groups), groups, ui };
   }
 
   let state = load();
@@ -124,6 +141,16 @@
   const trim = (n) => (Math.abs(n) >= 100 ? Math.round(n).toString() : n.toFixed(Math.abs(n) >= 10 ? 0 : 1).replace(/\.0$/, ""));
   const ageStr = (a) => String(Math.floor(a + 1e-6));
   const esc = C.esc;
+  const typeLabel = (a) => (E.PRESETS[a.type] || E.PRESETS.custom).label;
+  const groupOf = (a) => state.groups.find((g) => g.id === a.groupId) || null;
+
+  // After anything that changes order, groups or colours
+  function restructure() {
+    state.accounts = G.ordered(state.accounts, state.groups);
+    renderOverview();
+    renderAccounts();
+    update();
+  }
 
   // ---------- settings inputs ----------
   function bindSettings() {
@@ -131,7 +158,7 @@
       const k = inp.dataset.setting;
       inp.addEventListener("input", () => {
         state.settings[k] = inp.tagName === "SELECT" || OPTIONAL.has(k) ? inp.value : inp.value === "" ? "" : parseFloat(inp.value);
-        if (k === "currency") { paintCurrency(); renderAccounts(); }
+        if (k === "currency") paintCurrency();
         if (k === "retireAge") { state.settings.retireMode = "fixed"; syncRetireRadios(); }
         if (k === "currentAge") paintHomeMode();
         update();
@@ -165,14 +192,231 @@
     $("#homePanel").classList.toggle("on", !!h.enabled);
     document.querySelectorAll('[data-when="buying"]').forEach((el) => { el.hidden = ownsNow; });
     document.querySelectorAll('[data-when="owned"]').forEach((el) => { el.hidden = !ownsNow; });
-    const lbl = $("[data-own-label]");
-    lbl.firstChild.textContent = ownsNow ? "Value now " : "Price ";
+    $("[data-own-label]").firstChild.textContent = ownsNow ? "Value now " : "Price ";
   }
 
-  // ---------- accounts ----------
-  const list = $("#accounts");
-  const tpl = $("#accountTpl");
+  // ======================================================================
+  // Overview
+  // ======================================================================
+  const ov = $("#overview");
 
+  function renderOverview() {
+    const secs = G.sections(state.accounts, state.groups);
+    const hasGroups = state.groups.length > 0;
+    const html = [];
+    secs.forEach(({ group, accounts }, si) => {
+      if (!group && !hasGroups && !accounts.length) return;
+      if (group) {
+        const gi = state.groups.indexOf(group);
+        html.push(`<section class="ov-group${group.collapsed ? " collapsed" : ""}" data-gid="${esc(group.id)}">
+          <div class="ov-ghead">
+            <button type="button" class="icon caret" data-gact="collapse" aria-label="${group.collapsed ? "Expand" : "Collapse"} group" aria-expanded="${!group.collapsed}" style="transform:rotate(${group.collapsed ? 0 : 90}deg)">▸</button>
+            <button type="button" class="dot sq" style="--dot:var(--series-${group.slot})" data-colour="group" aria-label="Group colour"></button>
+            <input class="ov-gname" value="${esc(group.name)}" aria-label="Group name" maxlength="40">
+            <span class="ov-gsum"></span>
+            <span class="ov-tools">
+              <button type="button" class="icon" data-gact="up" aria-label="Move group up" ${gi === 0 ? "disabled" : ""}>↑</button>
+              <button type="button" class="icon" data-gact="down" aria-label="Move group down" ${gi === state.groups.length - 1 ? "disabled" : ""}>↓</button>
+              <button type="button" class="icon danger" data-gact="remove" aria-label="Delete group (keeps its accounts)" title="Delete group (keeps its accounts)">✕</button>
+            </span>
+          </div>`);
+      } else {
+        html.push(`<section class="ov-group loose" data-gid="">` +
+          (hasGroups ? `<div class="ov-loose-title">Not in a group</div>` : ""));
+      }
+      html.push(`<ul class="ov-list" data-gid="${group ? esc(group.id) : ""}">`);
+      for (const a of accounts) {
+        html.push(`<li class="ov-row" draggable="true" data-id="${a.id}">
+          <span class="grip" aria-hidden="true" title="Drag to move">⋮⋮</span>
+          <span class="ov-acc">
+            <button type="button" class="dot" style="--dot:var(--series-${a.slot})" data-colour="account" aria-label="Colour for ${esc(a.name)}"></button>
+            <span class="txt"><button type="button" class="ov-name" data-act="edit"></button><span class="ov-meta"></span></span>
+          </span>
+          <span class="num n-bal"></span><span class="num n-mon"></span><span class="num n-gro"></span><span class="num n-at"></span>
+          <span class="ov-tools">
+            <button type="button" class="icon" data-act="nudge-up" aria-label="Move up">↑</button>
+            <button type="button" class="icon" data-act="nudge-down" aria-label="Move down">↓</button>
+          </span>
+        </li>`);
+      }
+      if (!accounts.length) {
+        html.push(`<li class="ov-empty">${group ? "Drag accounts here" : "Drop here to take an account out of its group"}</li>`);
+      }
+      html.push(`</ul></section>`);
+    });
+    if (!state.accounts.length && !hasGroups) html.push(`<div class="ov-empty">No accounts yet. Add one above.</div>`);
+    ov.innerHTML = html.join("");
+
+    // first/last nudge buttons
+    const rows = ov.querySelectorAll(".ov-row");
+    rows.forEach((r, i) => {
+      $('[data-act="nudge-up"]', r).disabled = i === 0;
+      $('[data-act="nudge-down"]', r).disabled = i === rows.length - 1;
+    });
+    $("#addBtn").disabled = state.accounts.length >= MAX_ACCOUNTS;
+    $("#addBtn").title = state.accounts.length >= MAX_ACCOUNTS ? `Up to ${MAX_ACCOUNTS} accounts` : "";
+    $("#addGroupBtn").disabled = state.groups.length >= MAX_GROUPS;
+  }
+
+  function accountMeta(a) {
+    const bits = a.name.trim() === typeLabel(a) ? [] : [typeLabel(a)];
+    if (!blank(a.accessAge)) bits.push(`locked until ${a.accessAge}`);
+    if (+a.bonus > 0) bits.push(`+${a.bonus}% bonus`);
+    if (!blank(a.cashOutAge)) bits.push(`cash out at ${a.cashOutAge}${a.cashOutToHome ? " → home" : ""}`);
+    if (!a.includeInDrawdown) bits.push("not spent");
+    return bits.join(" · ");
+  }
+
+  function paintOverview(sim, refAge, sc) {
+    const at = rowAt(sim.rows, refAge);
+    $("#ovAtLabel").textContent = `At ${ageStr(at.age)}`;
+    const atVal = (i) => at.balances[i] * sc(at);
+    const idx = new Map(state.accounts.map((a, i) => [a.id, i]));
+    ov.querySelectorAll(".ov-row").forEach((row) => {
+      const a = state.accounts.find((x) => x.id === +row.dataset.id);
+      if (!a) return;
+      $(".ov-name", row).textContent = a.name;
+      $(".ov-meta", row).textContent = accountMeta(a);
+      $(".n-bal", row).textContent = fmt(+a.balance || 0);
+      $(".n-mon", row).textContent = +a.monthly ? fmt(+a.monthly) : "—";
+      $(".n-gro", row).textContent = `${+a.growth || 0}%`;
+      $(".n-at", row).textContent = fmt(atVal(idx.get(a.id)));
+      $(".n-at", row).dataset.l = `At ${ageStr(at.age)}`;
+    });
+    ov.querySelectorAll(".ov-group[data-gid]").forEach((sec) => {
+      const gid = sec.dataset.gid;
+      const sum = $(".ov-gsum", sec);
+      if (!gid || !sum) return;
+      const members = state.accounts.filter((a) => a.groupId === gid);
+      const bal = members.reduce((s, a) => s + (+a.balance || 0), 0);
+      const mon = members.reduce((s, a) => s + (+a.monthly || 0), 0);
+      const fut = members.reduce((s, a) => s + atVal(idx.get(a.id)), 0);
+      sum.innerHTML = members.length
+        ? `<span class="hide-sm">${members.length} · ${esc(fmt(bal))} · ${esc(fmt(mon))}/mo · </span>at ${ageStr(at.age)} <b>${esc(fmt(fut))}</b>`
+        : "empty";
+    });
+    const tb = state.accounts.reduce((s, a) => s + (+a.balance || 0), 0);
+    const tm = state.accounts.reduce((s, a) => s + (+a.monthly || 0), 0);
+    $("#ovTotal").innerHTML = state.accounts.length
+      ? `<span></span><span>Total</span><span class="num">${esc(fmt(tb))}</span><span class="num">${esc(fmt(tm))}</span><span></span><span class="num">${esc(fmt(at.total * sc(at)))}</span><span></span>`
+      : "";
+  }
+
+  // --- overview: clicks
+  ov.addEventListener("click", (ev) => {
+    const colourBtn = ev.target.closest("[data-colour]");
+    if (colourBtn) {
+      const kind = colourBtn.dataset.colour;
+      const id = kind === "group" ? colourBtn.closest(".ov-group").dataset.gid : +colourBtn.closest(".ov-row").dataset.id;
+      openColour(kind, id, colourBtn);
+      return;
+    }
+    const gbtn = ev.target.closest("[data-gact]");
+    if (gbtn) {
+      const gid = gbtn.closest(".ov-group").dataset.gid;
+      const g = state.groups.find((x) => x.id === gid);
+      const act = gbtn.dataset.gact;
+      if (act === "collapse") g.collapsed = !g.collapsed;
+      if (act === "up") state.groups = G.moveGroup(state.groups, gid, -1);
+      if (act === "down") state.groups = G.moveGroup(state.groups, gid, +1);
+      if (act === "remove") {
+        const r = G.removeGroup(state.accounts, state.groups, gid);
+        state.accounts = r.accounts; state.groups = r.groups;
+      }
+      restructure();
+      return;
+    }
+    const btn = ev.target.closest("[data-act]");
+    if (!btn) return;
+    const id = +btn.closest(".ov-row").dataset.id;
+    if (btn.dataset.act === "edit") return openCard(id);
+    if (btn.dataset.act === "nudge-up" || btn.dataset.act === "nudge-down") {
+      state.accounts = G.nudgeAccount(state.accounts, state.groups, id, btn.dataset.act === "nudge-up" ? -1 : 1);
+      restructure();
+      const again = ov.querySelector(`.ov-row[data-id="${id}"] [data-act="${btn.dataset.act}"]`);
+      if (again && !again.disabled) again.focus();
+    }
+  });
+
+  // --- overview: group renaming (no re-render while typing)
+  ov.addEventListener("input", (ev) => {
+    if (!ev.target.classList.contains("ov-gname")) return;
+    const g = state.groups.find((x) => x.id === ev.target.closest(".ov-group").dataset.gid);
+    g.name = ev.target.value;
+    document.querySelectorAll(`.acc-group option[value="${CSS.escape(g.id)}"]`).forEach((o) => { o.textContent = g.name || "Group"; });
+    document.querySelectorAll(`.acc-section-title[data-gid="${CSS.escape(g.id)}"] .t`).forEach((t) => { t.textContent = g.name || "Group"; });
+    update();
+  });
+  ov.addEventListener("keydown", (ev) => {
+    if (ev.target.classList.contains("ov-gname") && ev.key === "Enter") ev.target.blur();
+  });
+
+  // --- overview: drag and drop
+  let dragId = null;
+  const clearDrop = () => ov.querySelectorAll(".drop-before,.drop-after,.drop-end").forEach((el) => el.classList.remove("drop-before", "drop-after", "drop-end"));
+
+  ov.addEventListener("dragstart", (ev) => {
+    const row = ev.target.closest(".ov-row");
+    if (!row) return;
+    dragId = +row.dataset.id;
+    row.classList.add("dragging");
+    ev.dataTransfer.effectAllowed = "move";
+    try { ev.dataTransfer.setData("text/plain", String(dragId)); } catch (_) { /* old browsers */ }
+  });
+
+  function dropTarget(ev) {
+    const row = ev.target.closest(".ov-row");
+    if (row && +row.dataset.id !== dragId) {
+      const r = row.getBoundingClientRect();
+      const before = ev.clientY < r.top + r.height / 2;
+      return { el: row, cls: before ? "drop-before" : "drop-after", list: row.closest(".ov-list"), row, before };
+    }
+    if (row) return null; // over itself
+    const sec = ev.target.closest(".ov-group");
+    if (!sec) return null;
+    const list = $(".ov-list", sec);
+    return { el: list, cls: "drop-end", list, row: null };
+  }
+
+  ov.addEventListener("dragover", (ev) => {
+    if (dragId === null) return;
+    const t = dropTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    clearDrop();
+    t.el.classList.add(t.cls);
+  });
+  ov.addEventListener("dragleave", (ev) => { if (!ov.contains(ev.relatedTarget)) clearDrop(); });
+  ov.addEventListener("drop", (ev) => {
+    if (dragId === null) return;
+    const t = dropTarget(ev);
+    if (!t) return;
+    ev.preventDefault();
+    const gid = t.list.dataset.gid || null;
+    let beforeId = null;
+    if (t.row) {
+      if (t.before) beforeId = +t.row.dataset.id;
+      else {
+        let next = t.row.nextElementSibling;
+        while (next && (!next.classList.contains("ov-row") || +next.dataset.id === dragId)) next = next.nextElementSibling;
+        beforeId = next ? +next.dataset.id : null;
+      }
+    }
+    // dropping onto a collapsed group's header: open it so you can see where it went
+    const g = state.groups.find((x) => x.id === gid);
+    if (g && g.collapsed) g.collapsed = false;
+    state.accounts = G.moveAccount(state.accounts, state.groups, dragId, gid, beforeId);
+    dragId = null;
+    restructure();
+  });
+  ov.addEventListener("dragend", () => {
+    dragId = null;
+    clearDrop();
+    ov.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
+  });
+
+  // --- adding
   function typeOptions(select, selected) {
     select.innerHTML = "";
     for (const [k, p] of Object.entries(E.PRESETS)) {
@@ -181,37 +425,183 @@
       select.appendChild(o);
     }
   }
+  typeOptions($("#addType"), "isa");
+  $("#addBtn").addEventListener("click", () => {
+    if (state.accounts.length >= MAX_ACCOUNTS) return;
+    const a = makeAccount($("#addType").value, { open: true });
+    state.accounts.push(a);
+    G.assignSlots(state.accounts);
+    restructure();
+    openCard(a.id, true);
+  });
+  $("#addGroupBtn").addEventListener("click", () => {
+    if (state.groups.length >= MAX_GROUPS) return;
+    const g = { id: newGroupId(), name: "New group", slot: null, collapsed: false };
+    state.groups.push(g);
+    G.assignSlots(state.groups);
+    restructure();
+    const inp = ov.querySelector(`.ov-group[data-gid="${CSS.escape(g.id)}"] .ov-gname`);
+    if (inp) { inp.focus(); inp.select(); }
+  });
+
+  // ======================================================================
+  // Colour picker
+  // ======================================================================
+  const pop = $("#colourPop");
+  let popFor = null;
+
+  function openColour(kind, id, anchor) {
+    const items = kind === "group" ? state.groups : state.accounts;
+    const item = items.find((x) => x.id === id);
+    if (!item) return;
+    popFor = { kind, id, anchor };
+    $(".cp-title", pop).textContent = kind === "group" ? `Colour for group “${item.name}”` : `Colour for ${item.name}`;
+    const sw = [];
+    for (let k = 1; k <= G.SLOTS; k++) {
+      const holder = items.find((x) => x.slot === k);
+      const label = holder && holder !== item ? holder.name : "";
+      sw.push(`<button type="button" class="cp-swatch" style="--dot:var(--series-${k})" data-slot="${k}" aria-pressed="${item.slot === k}" aria-label="Colour ${k}${label ? `, used by ${esc(label)}` : ""}">${label ? `<span>${esc(label)}</span>` : ""}</button>`);
+    }
+    $(".cp-swatches", pop).innerHTML = sw.join("");
+    pop.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left = Math.min(r.left, window.innerWidth - pw - 8);
+    let top = r.bottom + 8;
+    if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 8);
+    pop.style.left = Math.max(8, left) + "px";
+    pop.style.top = top + "px";
+    const current = pop.querySelector('[aria-pressed="true"]') || pop.querySelector(".cp-swatch");
+    current.focus();
+  }
+  function closeColour(refocus) {
+    if (pop.hidden) return;
+    pop.hidden = true;
+    if (refocus && popFor && popFor.anchor.isConnected) popFor.anchor.focus();
+    popFor = null;
+  }
+  pop.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-slot]");
+    if (!b || !popFor) return;
+    const { kind, id } = popFor;
+    const items = kind === "group" ? state.groups : state.accounts;
+    G.setSlot(items, items.find((x) => x.id === id), +b.dataset.slot);
+    closeColour(false);
+    restructure();
+    const sel = kind === "group"
+      ? `.ov-group[data-gid="${CSS.escape(id)}"] [data-colour]`
+      : `.ov-row[data-id="${id}"] [data-colour]`;
+    const again = ov.querySelector(sel);
+    if (again) again.focus();
+  });
+  pop.addEventListener("keydown", (ev) => {
+    const btns = [...pop.querySelectorAll(".cp-swatch")];
+    const i = btns.indexOf(document.activeElement);
+    const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[ev.key];
+    if (move && i >= 0) { ev.preventDefault(); btns[(i + move + btns.length) % btns.length].focus(); }
+  });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeColour(true); });
+  document.addEventListener("pointerdown", (ev) => {
+    if (!pop.hidden && !pop.contains(ev.target) && !(popFor && popFor.anchor.contains(ev.target))) closeColour(false);
+  });
+  window.addEventListener("resize", () => closeColour(false));
+
+  // ======================================================================
+  // Account detail cards
+  // ======================================================================
+  const list = $("#accounts");
+  const tpl = $("#accountTpl");
+
+  function groupOptions(select, selected) {
+    select.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = "No group"; none.selected = !selected;
+    select.appendChild(none);
+    for (const g of state.groups) {
+      const o = document.createElement("option");
+      o.value = g.id; o.textContent = g.name || "Group"; o.selected = g.id === selected;
+      select.appendChild(o);
+    }
+  }
 
   function renderAccounts() {
     list.innerHTML = "";
-    state.accounts.forEach((a, i) => {
-      const li = tpl.content.firstElementChild.cloneNode(true);
-      li.dataset.id = a.id;
-      li.style.setProperty("--swatch", `var(--series-${a.slot})`);
-      typeOptions($('[data-field="type"]', li), a.type);
-      li.querySelectorAll("[data-field]").forEach((inp) => {
-        const f = inp.dataset.field;
-        if (f === "type") return;
-        if (inp.type === "checkbox") inp.checked = !!a[f];
-        else inp.value = a[f] ?? "";
-      });
-      $('[data-act="up"]', li).disabled = i === 0;
-      $('[data-act="down"]', li).disabled = i === state.accounts.length - 1;
-      list.appendChild(li);
-    });
+    const hasGroups = state.groups.length > 0;
+    for (const { group, accounts } of G.sections(state.accounts, state.groups)) {
+      if (!accounts.length) continue;
+      if (hasGroups) {
+        const h = document.createElement("div");
+        h.className = "acc-section-title";
+        h.dataset.gid = group ? group.id : "";
+        h.innerHTML = group
+          ? `<span class="dot sq" style="--dot:var(--series-${group.slot});cursor:default;width:12px;height:12px" aria-hidden="true"></span><span class="t"></span>`
+          : `<span class="t"></span>`;
+        $(".t", h).textContent = group ? group.name || "Group" : "Not in a group";
+        list.appendChild(h);
+      }
+      for (const a of accounts) {
+        const card = tpl.content.firstElementChild.cloneNode(true);
+        card.dataset.id = a.id;
+        card.classList.toggle("open", !!a.open);
+        $('[data-act="toggle"]', card).setAttribute("aria-expanded", String(!!a.open));
+        card.style.setProperty("--swatch", `var(--series-${a.slot})`);
+        typeOptions($('[data-field="type"]', card), a.type);
+        groupOptions($('[data-field="groupId"]', card), a.groupId);
+        $('[data-field="groupId"]', card).hidden = !hasGroups;
+        card.querySelectorAll("[data-field]").forEach((inp) => {
+          const f = inp.dataset.field;
+          if (f === "type" || f === "groupId") return;
+          if (inp.type === "checkbox") inp.checked = !!a[f];
+          else inp.value = a[f] ?? "";
+        });
+        list.appendChild(card);
+      }
+    }
     paintCurrency();
-    $("#addBtn").disabled = state.accounts.length >= MAX_ACCOUNTS;
-    $("#addBtn").title = state.accounts.length >= MAX_ACCOUNTS ? `Up to ${MAX_ACCOUNTS} accounts` : "";
+    paintExpandAll();
+  }
+
+  function paintExpandAll() {
+    const anyClosed = state.accounts.some((a) => !a.open);
+    $("#expandAllBtn").textContent = anyClosed ? "Open all" : "Close all";
+    $("#expandAllBtn").hidden = !state.accounts.length;
+  }
+  $("#expandAllBtn").addEventListener("click", () => {
+    const open = state.accounts.some((a) => !a.open);
+    state.accounts.forEach((a) => { a.open = open; });
+    list.querySelectorAll(".account").forEach((c) => {
+      c.classList.toggle("open", open);
+      $('[data-act="toggle"]', c).setAttribute("aria-expanded", String(open));
+    });
+    paintExpandAll();
+    save();
+  });
+
+  function openCard(id, focusName) {
+    const a = state.accounts.find((x) => x.id === id);
+    if (!a) return;
+    a.open = true;
+    const card = list.querySelector(`.account[data-id="${id}"]`);
+    if (!card) return;
+    card.classList.add("open");
+    $('[data-act="toggle"]', card).setAttribute("aria-expanded", "true");
+    paintExpandAll();
+    save();
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+    const name = $(".acc-name", card);
+    if (focusName) { name.focus({ preventScroll: true }); name.select(); }
   }
 
   const findAcc = (el) => {
-    const li = el.closest(".account");
-    return li ? [li, state.accounts.find((a) => a.id === +li.dataset.id)] : [null, null];
+    const card = el.closest(".account");
+    return card ? [card, state.accounts.find((a) => a.id === +card.dataset.id)] : [null, null];
   };
 
   list.addEventListener("input", (ev) => {
     const inp = ev.target; const f = inp.dataset.field;
-    if (!f || f === "type") return;
+    if (!f || f === "type" || f === "groupId") return;
     const [, a] = findAcc(inp);
     if (!a) return;
     if (inp.type === "checkbox") a[f] = inp.checked;
@@ -222,14 +612,24 @@
   });
 
   list.addEventListener("change", (ev) => {
-    if (ev.target.dataset.field !== "type") return;
+    const f = ev.target.dataset.field;
     const [, a] = findAcc(ev.target);
-    const oldLabel = (E.PRESETS[a.type] || E.PRESETS.custom).label;
+    if (!a) return;
+    if (f === "groupId") {
+      state.accounts = G.moveAccount(state.accounts, state.groups, a.id, ev.target.value || null, null);
+      restructure();
+      const card = list.querySelector(`.account[data-id="${a.id}"] .acc-group`);
+      if (card) card.focus();
+      return;
+    }
+    if (f !== "type") return;
+    const oldLabel = typeLabel(a);
     const fresh = makeAccount(ev.target.value);
     nextId--; // makeAccount consumed an id we don't need
     for (const k of PRESET_FIELDS) a[k] = fresh[k];
     if (a.name === oldLabel) a.name = fresh.name;
     a.type = ev.target.value;
+    renderOverview();
     renderAccounts();
     update();
   });
@@ -237,31 +637,24 @@
   list.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-act]");
     if (!btn) return;
-    const [, a] = findAcc(btn);
-    const i = state.accounts.indexOf(a);
-    const act = btn.dataset.act;
-    if (act === "remove") state.accounts.splice(i, 1);
-    if (act === "up" && i > 0) [state.accounts[i - 1], state.accounts[i]] = [state.accounts[i], state.accounts[i - 1]];
-    if (act === "down" && i < state.accounts.length - 1) [state.accounts[i + 1], state.accounts[i]] = [state.accounts[i], state.accounts[i + 1]];
-    renderAccounts();
-    update();
-  });
-
-  typeOptions($("#addType"), "isa");
-  $("#addBtn").addEventListener("click", () => {
-    if (state.accounts.length >= MAX_ACCOUNTS) return;
-    const a = makeAccount($("#addType").value);
-    state.accounts.push(a);
-    assignSlots(state.accounts);
-    renderAccounts();
-    update();
-    const name = list.querySelector(`[data-id="${a.id}"] .acc-name`);
-    if (name) { name.focus(); name.select(); }
+    const [card, a] = findAcc(btn);
+    if (btn.dataset.act === "toggle") {
+      a.open = !a.open;
+      card.classList.toggle("open", a.open);
+      btn.setAttribute("aria-expanded", String(a.open));
+      paintExpandAll();
+      save();
+      return;
+    }
+    if (btn.dataset.act === "remove") {
+      state.accounts = state.accounts.filter((x) => x !== a);
+      restructure();
+    }
   });
 
   // ---------- toolbar ----------
   $("#exportBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ app: "WealthProjection", version: 2, ...state }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ app: "WealthProjection", version: 3, ...state }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url; link.download = `wealth-projection-${new Date().toISOString().slice(0, 10)}.json`;
@@ -296,8 +689,11 @@
 
   document.querySelectorAll("[data-basis]").forEach((b) => b.addEventListener("click", () => { state.ui.basis = b.dataset.basis; update(); }));
   document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { state.ui.view = b.dataset.view; update(); }));
+  document.querySelectorAll("[data-by]").forEach((b) => b.addEventListener("click", () => { state.ui.chartBy = b.dataset.by; update(); }));
 
-  // ---------- results ----------
+  // ======================================================================
+  // Results
+  // ======================================================================
   let lastResult = null;
   let pendingBanner = null;
   function showBanner(msg) { pendingBanner = msg; update(); }
@@ -318,8 +714,26 @@
     return { sim, retireAge, autoFailed, fireNum: E.fireNumber(s), fireAge: E.fireNumberAge(accounts, s) };
   }
 
-  // Values at an age, in the currently chosen basis
   const rowAt = (rows, age) => rows.find((r) => r.age >= age - 1e-6) || rows[rows.length - 1];
+  const byGroups = () => state.ui.chartBy === "groups" && state.groups.length > 0;
+
+  /** Series for chart & table: one per account, or one per group (+ "Not in a group"). */
+  function buildSeries(rows) {
+    if (!byGroups()) {
+      return state.accounts.map((a, k) => ({ name: a.name, color: `var(--series-${a.slot})`, values: rows.map((r) => r.balances[k]) }));
+    }
+    const out = [];
+    for (const { group, accounts } of G.sections(state.accounts, state.groups)) {
+      if (!accounts.length) continue;
+      const idx = accounts.map((a) => state.accounts.indexOf(a));
+      out.push({
+        name: group ? group.name || "Group" : "Not in a group",
+        color: group ? `var(--series-${group.slot})` : "var(--loose)",
+        values: rows.map((r) => idx.reduce((s, i) => s + r.balances[i], 0)),
+      });
+    }
+    return out;
+  }
 
   function update() {
     save();
@@ -334,6 +748,8 @@
     // toggles
     document.querySelectorAll("[data-basis]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.basis === state.ui.basis)));
     document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === state.ui.view)));
+    document.querySelectorAll("[data-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.by === (byGroups() ? "groups" : "accounts"))));
+    $("#byToggle").hidden = state.groups.length === 0;
     $("#chartWrap").hidden = state.ui.view !== "chart";
     $("#tableWrap").hidden = state.ui.view !== "table";
     $("#chartTitle").textContent = real ? "Projected wealth · today's money" : "Projected wealth · future money";
@@ -344,10 +760,9 @@
     const now = rows[0];
     const tiles = [];
     tiles.push(tile("Net worth today", fmt(now.netWorth),
-      homeOn ? `${fmt(now.total)} invested · ${fmt(now.equity)} home equity` : `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"}`));
+      homeOn ? `${fmt(now.total)} invested · ${fmt(now.equity)} home equity` + (now.mortgage > 0 ? ` · ${fmt(now.mortgage)} owed` : "") : `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"}`));
     tiles.push(tile("FIRE number", fmt(fireNum),
       fireAge !== null ? `${fmt(s.annualSpend)}/yr at ${s.swr}% · reached at ${ageStr(fireAge)}` : `${fmt(s.annualSpend)}/yr at ${s.swr}% · not reached by ${s.endAge}`));
-
     if (state.settings.retireMode === "never") {
       const last = rows[rows.length - 1];
       tiles.push(tile(`Net worth at ${s.endAge}`, fmt(last.netWorth * sc(last)), "never stopping work", true));
@@ -371,19 +786,19 @@
         ? `Money runs short between ages ${from} and ${to}: the accounts you can reach run dry before locked ones open. Move contributions into accounts you can reach sooner, or stop later.`
         : `Money runs out around age ${from}. Spend less, pay in more, or stop work later.`);
     }
-    if (homeOn && sim.home.boughtAge === null && !sim.home.owned) banners.push("The home is never bought: its buying age is past your plan-until age.");
     $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${esc(b)}</div>`).join("");
 
-    // ----- per-account results
+    paintOverview(sim, refAge, sc);
     paintAccountResults(sim, refAge, sc);
-
-    // ----- home summary
     paintHome(sim, sc);
 
     // ----- legend
     const legend = [];
-    if (homeOn && state.ui.showHome) legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
-    state.accounts.forEach((a) => legend.push(`<span class="item"><span class="key" style="background:var(--series-${a.slot})"></span>${esc(a.name)}</span>`));
+    if (homeOn && state.ui.showHome) {
+      legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
+      if (rows.some((r) => r.mortgage > 0)) legend.push(`<span class="item"><span class="key hatch"></span>Mortgage owed</span>`);
+    }
+    buildSeries(rows).forEach((sr) => legend.push(`<span class="item"><span class="key" style="background:${sr.color}"></span>${esc(sr.name)}</span>`));
     legend.push(`<span class="item"><span class="line-key"></span>FIRE number</span>`);
     if (retireAge !== null && state.settings.retireMode !== "never") legend.push(`<span class="item"><span class="vline-key"></span>Stop work</span>`);
     $("#legend").innerHTML = legend.join("");
@@ -397,8 +812,8 @@
     const at = rowAt(rows, refAge);
     const end = rows[rows.length - 1];
     state.accounts.forEach((a, i) => {
-      const li = list.querySelector(`[data-id="${a.id}"]`);
-      if (!li) return;
+      const card = list.querySelector(`.account[data-id="${a.id}"]`);
+      if (!card) return;
       const t = sim.accountTotals[i];
       const ev = sim.events.find((e) => e.type === "cashout" && e.account === i);
       const peak = rows.reduce((best, r) => (r.balances[i] * sc(r) > best.v ? { v: r.balances[i] * sc(r), age: r.age } : best), { v: 0, age: rows[0].age });
@@ -410,8 +825,7 @@
       if (t.bonuses > 0) bits.push(`Bonus <b>${fmt(t.bonuses)}</b>`);
       if (ev) {
         const r = rowAt(rows, ev.age);
-        const amt = fmt(ev.amount * sc(r));
-        bits.push(`Cashed out <b>${amt}</b> at ${ageStr(ev.age)}${ev.toHome ? " → home" : ""}${ev.closed ? " (closed)" : ""}`);
+        bits.push(`Cashed out <b>${fmt(ev.amount * sc(r))}</b> at ${ageStr(ev.age)}${ev.toHome ? " → home" : ""}${ev.closed ? " (closed)" : ""}`);
         if (t.penalty > 0) bits.push(`<span class="warn">Penalty ${fmt(t.penalty * sc(r))}</span>`);
       } else if (!blank(a.cashOutAge) && +a.cashOutAge > sim.settings.endAge) {
         bits.push(`<span class="warn">Cash-out age is after ${sim.settings.endAge}</span>`);
@@ -420,7 +834,7 @@
         bits.push(`<span class="warn">No home set up, so this money is just spent</span>`);
       }
       bits.push(`At ${end.age}: <b>${fmt(end.balances[i] * sc(end))}</b>`);
-      $(".acc-result", li).innerHTML = bits.map((b) => `<span>${b}</span>`).join("");
+      $(".acc-result", card).innerHTML = bits.map((b) => `<span>${b}</span>`).join("");
     });
   }
 
@@ -448,8 +862,8 @@
       cells.push(cell("Home equity now", fmt(rows[0].equity)));
       cells.push(cell("Mortgage left", fmt(h.startLoan)));
     }
-    cells.push(cell("Monthly payment", fmt(h.payment + (+state.settings.home.overpay || 0)),
-      +state.settings.home.overpay > 0 ? `${fmt(h.payment)} + ${fmt(+state.settings.home.overpay)} overpaid` : "fixed, not inflation-adjusted"));
+    const over = +state.settings.home.overpay || 0;
+    cells.push(cell("Monthly payment", fmt(h.payment + over), over > 0 ? `${fmt(h.payment)} + ${fmt(over)} overpaid` : "fixed, not inflation-adjusted"));
     cells.push(cell("Mortgage-free at", h.paidOffAge !== null ? `Age ${ageStr(h.paidOffAge)}` : "—", h.paidOffAge === null ? `not by ${sim.settings.endAge}` : ""));
     cells.push(cell("Interest paid", fmt(h.interestPaid), "in future money"));
     let warn = "";
@@ -464,9 +878,8 @@
     const { sim, retireAge, fireNum } = lastResult;
     const rows = sim.rows;
     const series = [];
-    const showHome = !!sim.home && state.ui.showHome;
-    if (showHome) series.push({ name: "Home equity", color: "var(--home)", values: rows.map((r) => Math.max(0, r.equity)) });
-    state.accounts.forEach((a, k) => series.push({ name: a.name, color: `var(--series-${a.slot})`, values: rows.map((r) => r.balances[k]) }));
+    if (sim.home && state.ui.showHome) series.push({ name: "Home equity", color: "var(--home)", values: rows.map((r) => Math.max(0, r.equity)) });
+    series.push(...buildSeries(rows));
 
     const markers = [];
     const never = state.settings.retireMode === "never";
@@ -474,14 +887,17 @@
     if (sim.home && sim.home.boughtAge !== null) markers.push({ age: sim.home.boughtAge, label: `Buy home · ${ageStr(sim.home.boughtAge)}`, kind: "event" });
     if (sim.home && sim.home.paidOffAge !== null && sim.home.startLoan > 0) markers.push({ age: sim.home.paidOffAge, label: `Mortgage-free · ${ageStr(sim.home.paidOffAge)}`, kind: "event" });
 
+    const showHome = !!sim.home && state.ui.showHome;
     C.render($("#chart"), $("#tooltip"), {
       rows, series, basis: state.ui.basis, target: fireNum, markers,
+      debt: showHome && rows.some((r) => r.mortgage > 0) ? { name: "Mortgage owed", values: rows.map((r) => r.mortgage) } : null,
+      totalLabel: showHome ? "Net worth" : "Total",
       ranOutAge: never ? null : sim.ranOutAge,
       fmt, fmtShort,
       tooltipExtra: sim.home ? (i, k) => {
         const r = rows[i];
         const out = [];
-        if (r.mortgage > 0) out.push(`<div class="t-row"><span>Mortgage owed</span><span class="n">${fmt(r.mortgage * k)}</span></div>`);
+        if (!showHome && r.mortgage > 0) out.push(`<div class="t-row"><span>Mortgage owed</span><span class="n">${fmt(r.mortgage * k)}</span></div>`);
         if (r.mortgagePaid > 0) out.push(`<div class="t-note">Mortgage payments ${fmt(r.mortgagePaid * k)} in the year before</div>`);
         return out.join("");
       } : null,
@@ -489,7 +905,8 @@
   }
 
   function renderTable(rows, sc, homeOn) {
-    const head = ["Age", ...state.accounts.map((a) => esc(a.name)), "Invested"];
+    const series = buildSeries(rows);
+    const head = ["Age", ...series.map((sr) => esc(sr.name)), "Invested"];
     if (homeOn) head.push("Home value", "Mortgage", "Net worth");
     head.push("Paid in", "Bonus", "Cashed out", "Withdrawn");
     if (homeOn) head.push("Mortgage paid");
@@ -499,7 +916,7 @@
       const cls = [r.retired ? "retired" : "", r.shortfall > 0 ? "short" : ""].join(" ").trim();
       const m = (v) => (i && v ? fmt(v * k) : "");
       const cells = [i === 0 ? `${Math.round(r.age)} (now)` : Math.round(r.age),
-        ...r.balances.map((b) => fmt(b * k)), `<strong>${fmt(r.total * k)}</strong>`];
+        ...series.map((sr) => fmt(sr.values[i] * k)), `<strong>${fmt(r.total * k)}</strong>`];
       if (homeOn) cells.push(r.homeValue ? fmt(r.homeValue * k) : "", r.mortgage ? fmt(r.mortgage * k) : "", `<strong>${fmt(r.netWorth * k)}</strong>`);
       cells.push(m(r.contributions), m(r.bonuses), m(r.cashOut), m(r.withdrawals));
       if (homeOn) cells.push(m(r.mortgagePaid));
@@ -517,8 +934,7 @@
   // ---------- boot ----------
   function boot() {
     bindValues();
-    renderAccounts();
-    update();
+    restructure();
   }
   function bindValues() {
     document.querySelectorAll("[data-setting]").forEach((inp) => { inp.value = state.settings[inp.dataset.setting] ?? ""; });

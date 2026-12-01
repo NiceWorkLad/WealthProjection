@@ -52,6 +52,27 @@ withdrawal rate, inflation, other income such as the State Pension from a given 
 
 Drawdown takes from accounts **top to bottom** of the list, skipping anything locked, so the order is your withdrawal strategy.
 
+### Overview & groups
+
+The Overview panel lists every account with its balance, monthly payment, growth and projected value
+at retirement. From there you can:
+
+- **Reorder** by dragging the ⋮⋮ handle (or ↑ ↓ on touch screens). The order is the drawdown order.
+- **Group** accounts (e.g. Investing, House, Safety net): name, colour, collapse and reorder groups;
+  drag accounts between them or pick the group on the account's card. Groups show subtotals, and the
+  chart and table can be switched to show one band per group.
+- **Recolour** any account or group from 8 fixed, colour-blind-checked colours. Picking one that's in
+  use swaps the two.
+- Click a name to open that account's detail card. Cards collapse to a one-line summary.
+
+Groups keep money order simple: group 1's accounts are spent first, then group 2's, and so on, with
+anything not in a group last.
+
+### Mortgage on the chart
+
+With a home included, the mortgage is drawn as a hatched band **below zero**, so the debt shrinks
+visibly as you pay it off. Everything above zero is net worth: investments plus home equity.
+
 ## Not modelled (yet)
 
 Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
@@ -80,5 +101,6 @@ python3 -m http.server   # or just open index.html
 ```
 
 - `js/engine.js`: pure projection maths (works in Node and the browser)
-- `js/chart.js`: SVG stacked area chart
+- `js/groups.js`: ordering, grouping and colour-swap helpers (pure, tested)
+- `js/chart.js`: SVG stacked area chart with a debt band below zero
 - `js/app.js`: UI state, inputs, persistence

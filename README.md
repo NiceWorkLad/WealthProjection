@@ -99,6 +99,10 @@ worth including your home), or the age it runs out. **Stop working** can also be
 ## Chart
 
 - **Bars** (the default) or **Area**: stacked by account, group or person, one bar per year.
+- **Zoom into some years**: drag the ends of the bar under the chart (or drag its middle to slide,
+  click it to jump), or drag across the chart itself with the mouse. The money axis rescales to the
+  years shown. **All years** or a double-click on the chart shows everything again. The handles are
+  sliders too: ← → a year, Shift for 5. The zoom lasts for the visit; it isn't saved.
 - **Full screen** button (Esc to leave).
 - Arrow keys work across the app: ← → on switches, ↑ ↓ between Overview rows (Alt+↑ ↓ moves an
   account), ↑ ↓ through tick-box lists.

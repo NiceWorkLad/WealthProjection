@@ -1521,6 +1521,17 @@
     warn.textContent = warnings.join(" ");
   }
 
+  // Years shown on the chart: null for all, or [fromAge, toAge]. For this visit only, not saved.
+  let zoom = null;
+  let drawQueued = false;
+  const setZoom = (r) => {
+    zoom = r;
+    if (drawQueued) return; // dragging fires faster than frames: draw once per frame
+    drawQueued = true;
+    requestAnimationFrame(() => { drawQueued = false; drawChart(); });
+  };
+  const rangeBar = C.rangeBar($("#chartRange"), setZoom);
+
   function drawChart() {
     if (!lastResult) return;
     const { sim, retireAge, fireNum } = lastResult;
@@ -1546,6 +1557,7 @@
     const age0 = rows[0].age;
     C.render($("#chart"), $("#tooltip"), {
       rows, series, basis: state.ui.basis, targets, markers, type: state.ui.chartType,
+      range: zoom, onRange: setZoom, rangeBar,
       yearOf: (age) => year0 + Math.round(age - age0),
       partner: isCouple() ? { name: name2(), name1: name1(), gap: ageGap() } : null,
       invested: rows.map((r) => r.total),

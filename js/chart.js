@@ -6,6 +6,9 @@
  *
  * opts:
  *   type        "bars" (default) or "area"
+ *   range       optional [fromAge, toAge]: show only those years (y axis rescales to fit)
+ *   onRange(r)  called with [fromAge, toAge] when the user drags across the chart, null on double-click
+ *   rangeBar    optional WealthChart.rangeBar(): kept in step with the range and the plot margins
  *   rows        engine rows (one per year)
  *   series      [{ name, color, values: nominal per row }], stacked bottom → top
  *   debt        optional { name, values: nominal per row }: hatched band below zero
@@ -49,29 +52,42 @@
 
   function render(svg, tooltip, o) {
     const {
-      rows, series, debt, basis, targets = [], markers = [], ranOutAge, fmt, fmtShort,
+      rows: allRows, series, debt, basis, targets = [], markers = [], ranOutAge, fmt, fmtShort,
       tooltipExtra, totalLabel = "Total", yearOf, invested, partner,
     } = o;
     const bars = o.type !== "area";
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
     const W = svg.clientWidth, H = svg.clientHeight;
-    if (!W || !H || rows.length < 2) return;
+    if (!W || !H || allRows.length < 2) return;
+    const scaleOf = (r) => (basis === "real" ? 1 / r.inflationIndex : 1);
+    // the years in view: [i0, i1] of allRows; at least 3 years, else everything
+    let i0 = 0, i1 = allRows.length - 1;
+    if (o.range) {
+      const f = allRows.findIndex((r) => r.age >= o.range[0] - 1e-9);
+      let l = -1;
+      allRows.forEach((r, i) => { if (r.age <= o.range[1] + 1e-9) l = i; });
+      if (f >= 0 && l - f >= 2) { i0 = f; i1 = l; }
+    }
+    const off = i0;
+    const rows = allRows.slice(i0, i1 + 1);
+    const fullTotals = allRows.map((r, i) => series.reduce((s2, sr) => s2 + Math.max(0, sr.values[i]), 0) * scaleOf(r));
     const big = W > 900;
     const M = { top: 16, right: big ? 96 : 76, bottom: partner ? 44 : 30, left: big ? 70 : 58 };
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
+    if (o.rangeBar) o.rangeBar.update({ ages: allRows.map((r) => r.age), totals: fullTotals, i0, i1, left: M.left, right: M.right });
 
-    const scale = (r) => (basis === "real" ? 1 / r.inflationIndex : 1);
-    const vals = rows.map((r, i) => series.map((sr) => sr.values[i] * scale(r)));
+    const scale = scaleOf;
+    const vals = rows.map((r, i) => series.map((sr) => sr.values[i + off] * scale(r)));
     const cum = vals.map((v) => { const c = [0]; for (let i = 0; i < v.length; i++) c.push(c[i] + v[i]); return c; });
-    const tVals = targets.map((t) => rows.map((r, i) => (basis === "real" ? t.real[i] : t.real[i] * r.inflationIndex)));
+    const tVals = targets.map((t) => rows.map((r, i) => (basis === "real" ? t.real[i + off] : t.real[i + off] * r.inflationIndex)));
     const maxTotal = Math.max(0, ...cum.map((c) => c[c.length - 1]));
     const maxTarget = Math.max(0, ...tVals.flat());
     // In today's money targets are flat, so show them in full. In future money they inflate
     // away: don't let them squash the bands; they're clipped instead.
     const targetForScale = basis === "real" ? maxTarget : Math.min(maxTarget, Math.max(maxTotal * 1.5, ...tVals.map((v) => v[0] || 0)));
-    const debts = debt ? rows.map((r, i) => Math.max(0, debt.values[i]) * scale(r)) : null;
+    const debts = debt ? rows.map((r, i) => Math.max(0, debt.values[i + off]) * scale(r)) : null;
     const maxDebt = debts ? Math.max(0, ...debts) : 0;
 
     // one tick step shared above and below zero, so 0 always sits on a gridline
@@ -123,7 +139,8 @@
     }
 
     if (ranOutAge !== null && ranOutAge !== undefined) {
-      el("rect", { x: xs(ranOutAge), y: M.top, width: Math.max(0, M.left + pw - xs(ranOutAge)), height: ph, class: "runout" }, svg);
+      const rx = Math.max(M.left, xs(ranOutAge));
+      if (rx < M.left + pw) el("rect", { x: rx, y: M.top, width: M.left + pw - rx, height: ph, class: "runout" }, svg);
     }
 
     // bands
@@ -216,6 +233,8 @@
     const cross = el("line", { y1: M.top, y2: M.top + ph, class: "crosshair" }, hover);
     const dots = series.map((sr) => el("circle", { r: 4.5, class: "hover-dot", style: `fill:${sr.color}` }, hover));
     const tDots = targets.map((t) => el("circle", { r: 3.5, class: "hover-tdot" + (t.main ? " main" : "") }, hover));
+    const selRect = el("rect", { y: M.top, height: ph, class: "sel-rect", display: "none" }, svg);
+    const selText = el("text", { y: M.top + 14, "text-anchor": "middle", class: "sel-text", display: "none" }, svg);
     const hit = el("rect", { x: M.left, y: 0, width: pw, height: H, fill: "transparent", class: "hit" }, svg);
     let current = null;
     // resting year for the readout: retirement if it's on the chart, else the last year
@@ -250,12 +269,12 @@
       svg.classList.toggle("hovering", k >= 0);
 
       const total = cum[i][series.length];
-      const prev = i > 0 ? cum[i - 1][series.length] : null;
+      const prev = i > 0 ? cum[i - 1][series.length] : off > 0 ? fullTotals[off - 1] : null;
       const status = r.shortfall > 0 ? ["short", "Running short"] : r.retired ? ["ret", "Retired"] : ["work", "Working"];
       const parts = [];
-      if (idle) parts.push(`<div class="t-hint">${retireMk ? "At retirement" : "At the end"} · point at the chart for any year</div>`);
+      if (idle) parts.push(`<div class="t-hint">${retireMk ? "At retirement" : "At the end"} · point at the chart for any year${o.onRange ? ", drag across it to zoom in" : ""}</div>`);
       parts.push(`<div class="t-top"><div><div class="t-age">${partner && partner.name1 !== "You" ? esc(partner.name1) + " " : "Age "}${Math.round(r.age)}${partner ? ` <span class="t-age2">· ${esc(partner.name)} ${Math.round(r.age + partner.gap)}</span>` : ""}</div>` +
-        `${yearOf ? `<div class="t-year">${yearOf(r.age)}${i === 0 ? " · now" : ""}</div>` : ""}</div>` +
+        `${yearOf ? `<div class="t-year">${yearOf(r.age)}${i + off === 0 ? " · now" : ""}</div>` : ""}</div>` +
         `<span class="t-chip ${status[0]}">${status[1]}</span></div>`);
       parts.push(`<div class="t-rows">`);
       for (let j = series.length - 1; j >= 0; j--) {
@@ -275,7 +294,7 @@
 
       // progress towards the main FIRE target, and which other targets are met.
       // FIRE counts investments only: a home you live in isn't spent.
-      const inv = invested ? invested[i] * scale(r) : total;
+      const inv = invested ? invested[i + off] * scale(r) : total;
       const mainJ = targets.findIndex((t) => t.main);
       if (mainJ >= 0) {
         const tv = tVals[mainJ][i];
@@ -291,7 +310,7 @@
           return `<span class="${ok ? "ok" : ""}">${ok && root.WealthIcons ? root.WealthIcons.ico("check") : ""}${esc(t.label)} ${fmtShort(tVals[j][i])}</span>`;
         }).join("")}</div>`);
       }
-      if (tooltipExtra) parts.push(tooltipExtra(i, scale(r)));
+      if (tooltipExtra) parts.push(tooltipExtra(i + off, scale(r)));
       if (r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} in the year before</div>`);
       if (r.shortfall > 0) parts.push(`<div class="t-note bad">Short by ${fmt(r.shortfall * scale(r))} in the year before</div>`);
       tooltip.innerHTML = parts.join("");
@@ -306,9 +325,48 @@
       const i = bars ? Math.floor(px / slot) : Math.round((px / pw) * (a1 - a0));
       return [Math.max(0, Math.min(rows.length - 1, i)), ev.clientY - rect.top];
     };
-    hit.addEventListener("pointermove", (ev) => { const [i, py] = indexAt(ev); show(i, py); });
-    hit.addEventListener("pointerdown", (ev) => { const [i, py] = indexAt(ev); show(i, py); });
-    hit.addEventListener("pointerleave", hide);
+    // drag across the chart (mouse) to zoom into those years; double-click to see them all again
+    let sel = null;
+    const selSpan = (a, b) => [Math.min(a, b), Math.max(a, b)];
+    function drawSel(i) {
+      const [a, b] = selSpan(sel.i, i);
+      const xa = bars ? xs(rows[a].age) : x(rows[a].age), xb = bars ? xs(rows[b].age) + slot : x(rows[b].age);
+      const ok = b - a >= 2;
+      selRect.setAttribute("display", "inline");
+      selRect.setAttribute("x", xa); selRect.setAttribute("width", Math.max(1, xb - xa));
+      selRect.classList.toggle("short", !ok);
+      selText.setAttribute("display", "inline");
+      selText.setAttribute("x", (xa + xb) / 2);
+      selText.textContent = ok ? `${Math.round(rows[a].age)}–${Math.round(rows[b].age)}` : "3+ years";
+    }
+    function endSel() { sel = null; selRect.setAttribute("display", "none"); selText.setAttribute("display", "none"); }
+    hit.addEventListener("pointermove", (ev) => {
+      const [i, py] = indexAt(ev);
+      if (sel) {
+        if (!sel.on && Math.abs(ev.clientX - sel.x) > 5) sel.on = true;
+        if (sel.on) drawSel(i);
+      }
+      show(i, py);
+    });
+    hit.addEventListener("pointerdown", (ev) => {
+      const [i, py] = indexAt(ev);
+      show(i, py);
+      if (o.onRange && ev.pointerType === "mouse" && ev.button === 0) {
+        sel = { i, x: ev.clientX, on: false };
+        hit.setPointerCapture(ev.pointerId);
+      }
+    });
+    hit.addEventListener("pointerup", (ev) => {
+      if (!sel) return;
+      const s0 = sel;
+      endSel();
+      if (!s0.on) return;
+      const [a, b] = selSpan(s0.i, indexAt(ev)[0]);
+      if (b - a >= 2) o.onRange([rows[a].age, rows[b].age]);
+    });
+    hit.addEventListener("pointercancel", endSel);
+    hit.addEventListener("dblclick", () => { if (o.onRange && (i0 > 0 || i1 < allRows.length - 1)) o.onRange(null); });
+    hit.addEventListener("pointerleave", () => { if (!sel) hide(); });
 
     // keyboard: focus the chart, then ← → (Shift for 5 years), Home / End, Esc
     svg.setAttribute("tabindex", "0");
@@ -332,5 +390,118 @@
     hide();
   }
 
-  root.WealthChart = { render, esc };
+  /*
+   * The range bar under the chart: the whole projection in miniature, with a window you
+   * drag by its ends (crop), by its middle (slide), or draw fresh by dragging on the bar.
+   * Its handles are sliders: ← → move a year, Shift for 5, Home / End.
+   * onChange([fromAge, toAge]) or null for every year.
+   */
+  function rangeBar(host, onChange) {
+    host.innerHTML =
+      `<span class="rb-lbl">Years</span>` +
+      `<div class="rb-track" title="Drag the ends to show fewer years, or the middle to slide">` +
+      `<svg class="rb-spark" preserveAspectRatio="none" aria-hidden="true"><path class="rb-area"></path></svg>` +
+      `<div class="rb-shade l"></div><div class="rb-shade r"></div>` +
+      `<div class="rb-win"><span class="rb-txt"></span>` +
+      `<button type="button" class="rb-h l" role="slider" aria-label="First age shown"></button>` +
+      `<button type="button" class="rb-h r" role="slider" aria-label="Last age shown"></button></div></div>` +
+      `<span class="rb-end"><button type="button" class="rb-reset">All years</button></span>`;
+    const q = (sel) => host.querySelector(sel);
+    const track = q(".rb-track"), win = q(".rb-win"), txt = q(".rb-txt"), hl = q(".rb-h.l"), hr = q(".rb-h.r");
+    const spark = q(".rb-spark"), area = q(".rb-area"), shL = q(".rb-shade.l"), shR = q(".rb-shade.r");
+    const reset = q(".rb-reset"), lbl = q(".rb-lbl"), end = q(".rb-end");
+    const MIN = 2; // the window always spans at least 3 years
+    let st = null;
+    const n = () => st.ages.length;
+    const age = (i) => Math.round(st.ages[i]);
+
+    function place() {
+      const L = (st.i0 / n()) * 100, R = ((st.i1 + 1) / n()) * 100;
+      win.style.left = L + "%"; win.style.width = R - L + "%";
+      shL.style.width = L + "%"; shR.style.width = 100 - R + "%";
+      txt.textContent = `${age(st.i0)}–${age(st.i1)}`;
+      const all = st.i0 === 0 && st.i1 === n() - 1;
+      reset.disabled = all;
+      host.classList.toggle("zoomed", !all);
+      [[hl, st.i0, 0, st.i1 - MIN], [hr, st.i1, st.i0 + MIN, n() - 1]].forEach(([h, v, lo, hi]) => {
+        h.setAttribute("aria-valuemin", age(lo)); h.setAttribute("aria-valuemax", age(hi));
+        h.setAttribute("aria-valuenow", age(v)); h.setAttribute("aria-valuetext", "Age " + age(v));
+      });
+    }
+    function set(a, b) {
+      a = Math.max(0, Math.min(a, n() - 1 - MIN));
+      b = Math.max(a + MIN, Math.min(b, n() - 1));
+      if (a === st.i0 && b === st.i1) return;
+      st.i0 = a; st.i1 = b;
+      place();
+      onChange(a === 0 && b === n() - 1 ? null : [st.ages[a], st.ages[b]]);
+    }
+    const idxAt = (cx) => {
+      const r = track.getBoundingClientRect();
+      return Math.max(0, Math.min(n() - 1, Math.floor(((cx - r.left) / r.width) * n())));
+    };
+
+    track.addEventListener("pointerdown", (ev) => {
+      if (!st || n() < MIN + 1 || ev.button > 0) return;
+      const k = idxAt(ev.clientX);
+      const mode = ev.target === hl ? "l" : ev.target === hr ? "r" : ev.target === win || ev.target === txt ? "move" : "new";
+      const grab = k - st.i0, width = st.i1 - st.i0;
+      let moved = false;
+      track.setPointerCapture(ev.pointerId);
+      host.classList.add("dragging");
+      if (mode !== "new") (mode === "r" ? hr : hl).focus({ preventScroll: true });
+      ev.preventDefault();
+      const move = (e) => {
+        const j = idxAt(e.clientX);
+        if (mode === "l") set(j, st.i1);
+        else if (mode === "r") set(st.i0, j);
+        else if (mode === "move") { const a = Math.max(0, Math.min(n() - 1 - width, j - grab)); set(a, a + width); }
+        else if (j !== k || moved) {
+          moved = true;
+          if (j >= k) set(Math.min(k, n() - 1 - MIN), Math.max(j, k + MIN));
+          else set(Math.max(0, Math.min(j, k - MIN)), Math.max(k, MIN));
+        }
+      };
+      const up = () => {
+        track.removeEventListener("pointermove", move);
+        track.removeEventListener("pointerup", up);
+        track.removeEventListener("pointercancel", up);
+        host.classList.remove("dragging");
+        // a plain click on the bar: slide the window to centre on it
+        if (mode === "new" && !moved) { const a = Math.max(0, Math.min(n() - 1 - width, k - Math.floor(width / 2))); set(a, a + width); }
+      };
+      track.addEventListener("pointermove", move);
+      track.addEventListener("pointerup", up);
+      track.addEventListener("pointercancel", up);
+    });
+    [hl, hr].forEach((h) => h.addEventListener("keydown", (ev) => {
+      if (!st) return;
+      const d = ev.shiftKey ? 5 : 1, left = h === hl;
+      const cur = left ? st.i0 : st.i1;
+      let v;
+      if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") v = cur - d;
+      else if (ev.key === "ArrowRight" || ev.key === "ArrowUp") v = cur + d;
+      else if (ev.key === "Home") v = 0;
+      else if (ev.key === "End") v = n() - 1;
+      else return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (left) set(Math.min(v, st.i1 - MIN), st.i1); else set(st.i0, Math.max(v, st.i0 + MIN));
+    }));
+    reset.addEventListener("click", () => { if (st) set(0, n() - 1); });
+
+    return {
+      update({ ages, totals, i0, i1, left, right }) {
+        st = { ages, i0, i1 };
+        lbl.style.width = left + "px";
+        end.style.width = right + "px";
+        const N = ages.length, max = Math.max(1, ...totals);
+        spark.setAttribute("viewBox", `0 0 ${N} 1`);
+        area.setAttribute("d", `M0,1` + totals.map((t, i) => `L${i + 0.5},${(1 - (t / max) * 0.9).toFixed(4)}`).join("") + `L${N},1Z`);
+        host.hidden = N < MIN + 1;
+        place();
+      },
+    };
+  }
+
+  root.WealthChart = { render, rangeBar, esc };
 })(window);

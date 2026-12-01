@@ -85,7 +85,7 @@
       },
       accounts: G.ordered(accounts, groups),
       groups,
-      ui: { basis: "real", view: "chart", chartType: "bars", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"], fireGoal: "fire" },
+      ui: { basis: "real", view: "chart", chartType: "bars", showPaid: true, showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"], fireGoal: "fire" },
       demo: true,
     };
   }
@@ -105,7 +105,7 @@
       },
       accounts: [],
       groups: [],
-      ui: { basis: "real", view: "chart", chartType: "bars", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"], fireGoal: "fire" },
+      ui: { basis: "real", view: "chart", chartType: "bars", showPaid: true, showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"], fireGoal: "fire" },
       demo: false,
     };
   }
@@ -175,6 +175,7 @@
       if (obj.ui.showDebt === undefined) ui.showDebt = obj.ui.showHome;
     }
     delete ui.showHome;
+    if (typeof ui.showPaid !== "boolean") ui.showPaid = true;
     if (!["bars", "area"].includes(ui.chartType)) ui.chartType = "bars";
     const fireKeys = E.FIRE_TYPES.map((t) => t.key);
     ui.fireShow = Array.isArray(ui.fireShow) ? ui.fireShow.filter((k) => fireKeys.includes(k)) : ["fire"];
@@ -319,6 +320,7 @@
     });
     $("#showEquity").addEventListener("change", (ev) => { state.ui.showEquity = ev.target.checked; update(); });
     $("#showDebt").addEventListener("change", (ev) => { state.ui.showDebt = ev.target.checked; update(); });
+    $("#showPaid").addEventListener("change", (ev) => { state.ui.showPaid = ev.target.checked; update(); });
   }
   function paintSpaLabel() {
     const el = $("#spaLabel");
@@ -1233,17 +1235,19 @@
   const chartBy = () => (byPeople() ? "people" : byGroups() ? "groups" : "accounts");
 
   /** Series for chart & table: one per account, or one per group (+ "Not in a group"). */
+  // per row, the sum over some accounts of their balance, or of what was paid in (never more than the balance)
+  const sumOf = (rows, idx, what) => rows.map((r) => idx.reduce((t, i) => t + (what === "paid" ? Math.min(r.paid[i], r.balances[i]) : r.balances[i]), 0));
   function buildSeries(rows) {
     if (byPeople()) {
       // one band per person (+ joint). Fixed colours so each person keeps theirs.
       return [["p1", name1(), "var(--series-1)"], ["p2", name2(), "var(--series-2)"], ["joint", "Joint", "var(--series-3)"]]
         .map(([o, nm, color]) => {
           const idx = state.accounts.map((a, i) => ((a.owner || "p1") === o ? i : -1)).filter((i) => i >= 0);
-          return idx.length ? { name: nm, color, values: rows.map((r) => idx.reduce((t, i) => t + r.balances[i], 0)) } : null;
+          return idx.length ? { name: nm, color, values: sumOf(rows, idx, "balances"), paid: sumOf(rows, idx, "paid") } : null;
         }).filter(Boolean);
     }
     if (!byGroups()) {
-      return state.accounts.map((a, k) => ({ name: a.name, color: `var(--series-${a.slot})`, values: rows.map((r) => r.balances[k]) }));
+      return state.accounts.map((a, k) => ({ name: a.name, color: `var(--series-${a.slot})`, values: sumOf(rows, [k], "balances"), paid: sumOf(rows, [k], "paid") }));
     }
     const out = [];
     for (const { group, accounts } of G.sections(state.accounts, state.groups)) {
@@ -1252,7 +1256,8 @@
       out.push({
         name: group ? group.name || "Group" : "Not in a group",
         color: group ? `var(--series-${group.slot})` : "var(--loose)",
-        values: rows.map((r) => idx.reduce((s, i) => s + r.balances[i], 0)),
+        values: sumOf(rows, idx, "balances"),
+        paid: sumOf(rows, idx, "paid"),
       });
     }
     return out;
@@ -1282,6 +1287,7 @@
     $("#showHomeWrap").hidden = !homeOn;
     $("#showEquity").checked = !!state.ui.showEquity;
     $("#showDebt").checked = !!state.ui.showDebt;
+    $("#showPaid").checked = !!state.ui.showPaid;
     // nothing to show for the mortgage if there never is one
     $("#showDebt").closest("label").hidden = !rows.some((r) => r.mortgage > 0);
 
@@ -1338,6 +1344,7 @@
     if (homeOn && state.ui.showEquity) legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
     if (homeOn && state.ui.showDebt && rows.some((r) => r.mortgage > 0)) legend.push(`<span class="item"><span class="key hatch"></span>Mortgage owed</span>`);
     buildSeries(rows).forEach((sr) => legend.push(`<span class="item"><span class="key" style="background:${sr.color}"></span>${esc(sr.name)}</span>`));
+    if (state.ui.showPaid && state.accounts.length) legend.push(`<span class="item paid-legend"><span class="key"></span>Paid in</span><span class="item paid-legend"><span class="key growth"></span>Growth</span>`);
     for (const k of lineKeys()) {
       const t = fireOf(k);
       if (t) legend.push(`<span class="item"><span class="line-key${k === mainFireKey() ? " main" : ""}"></span>${esc(t.name)}</span>`);
@@ -1560,7 +1567,7 @@
     const age0 = rows[0].age;
     C.render($("#chart"), $("#tooltip"), {
       rows, series, basis: state.ui.basis, targets, markers, type: state.ui.chartType,
-      range: zoom, onRange: setZoom, rangeBar,
+      range: zoom, onRange: setZoom, rangeBar, showPaid: !!state.ui.showPaid,
       yearOf: (age) => year0 + Math.round(age - age0),
       partner: isCouple() ? { name: name2(), name1: name1(), gap: ageGap() } : null,
       invested: rows.map((r) => r.total),

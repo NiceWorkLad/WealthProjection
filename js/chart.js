@@ -10,7 +10,9 @@
  *   onRange(r)  called with [fromAge, toAge] when the user drags across the chart, null on double-click
  *   rangeBar    optional WealthChart.rangeBar(): kept in step with the range and the plot margins
  *   rows        engine rows (one per year)
- *   series      [{ name, color, values: nominal per row }], stacked bottom → top
+ *   series      [{ name, color, values, paid? }] nominal per row, stacked bottom → top; `paid` is the
+ *               net contributions within each value, drawn solid under a lighter growth part
+ *   showPaid    split each part into paid in / growth (needs `paid` on the series)
  *   debt        optional { name, values: nominal per row }: hatched band below zero
  *   targets     [{ key, label, real: today's-money value per row, main }]: dashed lines (FIRE types)
  *   basis       "real" (today's money) or "nominal"
@@ -73,7 +75,10 @@
     const rows = allRows.slice(i0, i1 + 1);
     const fullTotals = allRows.map((r, i) => series.reduce((s2, sr) => s2 + Math.max(0, sr.values[i]), 0) * scaleOf(r));
     const big = W > 900;
-    const M = { top: 16, right: big ? 96 : 76, bottom: partner ? 44 : 30, left: big ? 70 : 58 };
+    // phones: thin margins so the plot gets the width; target labels move inside the plot
+    const compact = W < 560;
+    const M = { top: 16, right: big ? 96 : compact ? 6 : 76, bottom: partner ? 44 : 30, left: big ? 70 : compact ? 46 : 58 };
+    svg.classList.toggle("compact", compact);
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
     if (o.rangeBar) o.rangeBar.update({ ages: allRows.map((r) => r.age), totals: fullTotals, i0, i1, left: M.left, right: M.right });
@@ -81,6 +86,9 @@
     const scale = scaleOf;
     const vals = rows.map((r, i) => series.map((sr) => sr.values[i + off] * scale(r)));
     const cum = vals.map((v) => { const c = [0]; for (let i = 0; i < v.length; i++) c.push(c[i] + v[i]); return c; });
+    // the paid-in part of each value (null: not split, e.g. home equity)
+    const pv = rows.map((r, i) => series.map((sr, k) => (o.showPaid && sr.paid ? Math.max(0, Math.min(vals[i][k], sr.paid[i + off] * scale(r))) : null)));
+    const splitAny = pv.some((p) => p.some((v) => v !== null));
     const tVals = targets.map((t) => rows.map((r, i) => (basis === "real" ? t.real[i + off] : t.real[i + off] * r.inflationIndex)));
     const maxTotal = Math.max(0, ...cum.map((c) => c[c.length - 1]));
     const maxTarget = Math.max(0, ...tVals.flat());
@@ -152,15 +160,24 @@
       el("rect", { x: x(rows[i].age) - bw / 2, y: Math.min(y0, y1), width: bw, height: Math.abs(y0 - y1), ...attrs }, grp);
     };
     const bandEls = series.map((sr, k) => {
+      const split = pv[0][k] !== null;
       if (bars) {
         const grp = el("g", { class: "band-g" + (slot > 5 ? " bar-g" : "") }, bands);
-        rows.forEach((r, i) => barSeg(grp, i, cum[i][k], cum[i][k + 1], { fill: sr.color }));
+        rows.forEach((r, i) => {
+          if (!split) return barSeg(grp, i, cum[i][k], cum[i][k + 1], { fill: sr.color });
+          barSeg(grp, i, cum[i][k], cum[i][k] + pv[i][k], { fill: sr.color });
+          barSeg(grp, i, cum[i][k] + pv[i][k], cum[i][k + 1], { fill: sr.color, class: "growth" });
+        });
         return grp;
       }
       const topE = rows.map((r, i) => [x(r.age), y(cum[i][k + 1])]);
       const botE = rows.map((r, i) => [x(r.age), y(cum[i][k])]).reverse();
       const grp = el("g", { class: "band-g" }, bands);
-      el("path", { d: pts(topE.concat(botE)) + "Z", fill: sr.color }, grp);
+      if (split) {
+        const midE = rows.map((r, i) => [x(r.age), y(cum[i][k] + pv[i][k])]);
+        el("path", { d: pts(midE.concat(botE)) + "Z", fill: sr.color }, grp);
+        el("path", { d: pts(topE.concat(midE.slice().reverse())) + "Z", fill: sr.color, class: "growth" }, grp);
+      } else el("path", { d: pts(topE.concat(botE)) + "Z", fill: sr.color }, grp);
       el("path", { d: pts(topE), class: "band", fill: "none" }, grp);
       return grp;
     });
@@ -205,10 +222,19 @@
       el("path", { d: pts(line), class: "target" + (t.main ? " main" : ""), "clip-path": "url(#plotclip)" }, svg);
       const endY = y(tVals[j][rows.length - 1]);
       if (endY < M.top || endY > M.top + ph) return;
+      const cls = "target-label" + (t.main ? " main" : "");
+      if (compact) {
+        // inside the plot, just above the line's right end, stacking upwards
+        let ly = endY - 5;
+        while (labelYs.some((v) => Math.abs(v - ly) < 15)) ly -= 15;
+        labelYs.push(ly);
+        pill(svg, W - M.right - 4, Math.max(M.top + 10, ly), t.label, cls, "end");
+        return;
+      }
       let ly = endY + 4;
       while (labelYs.some((v) => Math.abs(v - ly) < 15)) ly += 15;
       labelYs.push(ly);
-      const t2 = el("text", { x: W - M.right + 6, y: ly, class: "target-label" + (t.main ? " main" : "") }, svg);
+      const t2 = el("text", { x: W - M.right + 6, y: ly, class: cls }, svg);
       t2.textContent = t.label;
     });
 
@@ -219,12 +245,13 @@
       const xx = xs(mk.age);
       const strong = mk.kind === "retire";
       el("line", { x1: xx, x2: xx, y1: M.top, y2: M.top + ph, class: strong ? "retire-line" : "event-line" }, svg);
+      if (compact && !strong) return; // no room: the hover readout names these years
       let row = 0;
       while (placed.some((p) => p.row === row && Math.abs(p.x - xx) < 120)) row++;
       placed.push({ x: xx, row });
       const t = el("text", { x: xx + 6, y: M.top + 12 + row * 15, class: strong ? "retire-label" : "event-label" }, svg);
       t.textContent = mk.label;
-      if (xx > W - M.right - 110) { t.setAttribute("x", xx - 6); t.setAttribute("text-anchor", "end"); }
+      if (xx > W - M.right - (compact ? 80 : 110)) { t.setAttribute("x", xx - 6); t.setAttribute("text-anchor", "end"); }
     });
 
     // ---------- hover ----------
@@ -272,7 +299,7 @@
       const prev = i > 0 ? cum[i - 1][series.length] : off > 0 ? fullTotals[off - 1] : null;
       const status = r.shortfall > 0 ? ["short", "Running short"] : r.retired ? ["ret", "Retired"] : ["work", "Working"];
       const parts = [];
-      if (idle) parts.push(`<div class="t-hint">${retireMk ? "At retirement" : "At the end"} · point at the chart for any year${o.onRange ? ", drag across it to zoom in" : ""}</div>`);
+      if (idle) parts.push(`<div class="t-hint">${retireMk ? "At retirement" : "At the end"} · ${root.matchMedia && root.matchMedia("(pointer: coarse)").matches ? "touch or slide along the chart for any year" : `point at the chart for any year${o.onRange ? ", drag across it to zoom in" : ""}`}</div>`);
       parts.push(`<div class="t-top"><div><div class="t-age">${partner && partner.name1 !== "You" ? esc(partner.name1) + " " : "Age "}${Math.round(r.age)}${partner ? ` <span class="t-age2">· ${esc(partner.name)} ${Math.round(r.age + partner.gap)}</span>` : ""}</div>` +
         `${yearOf ? `<div class="t-year">${yearOf(r.age)}${i + off === 0 ? " · now" : ""}</div>` : ""}</div>` +
         `<span class="t-chip ${status[0]}">${status[1]}</span></div>`);
@@ -283,6 +310,7 @@
         const share = total > 0 ? Math.round((v / total) * 100) : 0;
         parts.push(`<div class="t-row${j === k ? " on" : ""}"><span class="key" style="background:${series[j].color}"></span>` +
           `<span class="nm">${esc(series[j].name)}</span><span class="pc">${share}%</span><span class="n">${fmt(v)}</span></div>`);
+        if (j === k && pv[i][j] !== null) parts.push(`<div class="t-sub">${fmt(pv[i][j])} paid in · ${fmt(v - pv[i][j])} growth</div>`);
       }
       if (debts && debts[i] > 0) {
         parts.push(`<div class="t-row${k === -2 ? " on" : ""}"><span class="key hatch"></span><span class="nm">${esc(debt.name)}</span><span class="pc"></span><span class="n">−${fmt(debts[i])}</span></div>`);
@@ -290,6 +318,11 @@
       parts.push(`</div>`);
       const diff = prev === null ? null : total - prev;
       parts.push(`<div class="t-total"><span>${esc(totalLabel)}</span><span class="n">${fmt(total)}</span></div>`);
+      if (splitAny) {
+        let p = 0, g = 0;
+        pv[i].forEach((pj, j) => { if (pj !== null) { p += pj; g += vals[i][j] - pj; } });
+        parts.push(`<div class="t-paid"><span><i class="sw"></i>Paid in <b>${fmt(p)}</b></span><span><i class="sw growth"></i>Growth <b>${fmt(g)}</b></span></div>`);
+      }
       if (diff !== null) parts.push(`<div class="t-delta ${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : "−"}${fmt(Math.abs(diff))} on the year before</div>`);
 
       // progress towards the main FIRE target, and which other targets are met.
@@ -366,7 +399,8 @@
     });
     hit.addEventListener("pointercancel", endSel);
     hit.addEventListener("dblclick", () => { if (o.onRange && (i0 > 0 || i1 < allRows.length - 1)) o.onRange(null); });
-    hit.addEventListener("pointerleave", () => { if (!sel) hide(); });
+    // a finger lifting also "leaves": keep that year in the readout until the next touch
+    hit.addEventListener("pointerleave", (ev) => { if (!sel && ev.pointerType === "mouse") hide(); });
 
     // keyboard: focus the chart, then ← → (Shift for 5 years), Home / End, Esc
     svg.setAttribute("tabindex", "0");
@@ -405,7 +439,7 @@
       `<div class="rb-win"><span class="rb-txt"></span>` +
       `<button type="button" class="rb-h l" role="slider" aria-label="First age shown"></button>` +
       `<button type="button" class="rb-h r" role="slider" aria-label="Last age shown"></button></div></div>` +
-      `<span class="rb-end"><button type="button" class="rb-reset">All years</button></span>`;
+      `<span class="rb-end"><button type="button" class="rb-reset"><span class="rb-long">All years</span><span class="rb-short">All</span></button></span>`;
     const q = (sel) => host.querySelector(sel);
     const track = q(".rb-track"), win = q(".rb-win"), txt = q(".rb-txt"), hl = q(".rb-h.l"), hr = q(".rb-h.r");
     const spark = q(".rb-spark"), area = q(".rb-area"), shL = q(".rb-shade.l"), shR = q(".rb-shade.r");
@@ -493,7 +527,7 @@
       update({ ages, totals, i0, i1, left, right }) {
         st = { ages, i0, i1 };
         lbl.style.width = left + "px";
-        end.style.width = right + "px";
+        end.style.width = right >= 60 ? right + "px" : ""; // phones: the plot runs to the edge, the button takes its own room
         const N = ages.length, max = Math.max(1, ...totals);
         spark.setAttribute("viewBox", `0 0 ${N} 1`);
         area.setAttribute("d", `M0,1` + totals.map((t, i) => `L${i + 0.5},${(1 - (t / max) * 0.9).toFixed(4)}`).join("") + `L${N},1Z`);

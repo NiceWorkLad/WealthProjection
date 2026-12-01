@@ -22,8 +22,8 @@
         <a href="#plan" data-page="plan"><svg data-icon="layout-list"></svg>Your plan</a>
       </nav>
       <button type="button" class="btn primary" id="wizardBtn" data-wizard><svg data-icon="presentation"></svg><span>Walk me through</span></button>
-      <button type="button" class="btn" id="demoBtn"><svg data-icon="sparkles"></svg><span>Load demo</span></button>
-      <button type="button" class="btn" id="clearBtn"><svg data-icon="eraser"></svg><span>Clear</span></button>
+      <button type="button" class="btn" id="demoBtn" title="Load the demo plan"><svg data-icon="sparkles"></svg><span>Load demo</span></button>
+      <button type="button" class="btn" id="clearBtn" title="Clear everything"><svg data-icon="eraser"></svg><span>Clear</span></button>
       <label class="btn" for="importFile" tabindex="0" id="importLabel" title="Import a saved plan (.json)"><svg data-icon="upload"></svg><span class="lbl">Import</span></label>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       <button type="button" class="btn" id="exportBtn" title="Save your plan as a .json file"><svg data-icon="download"></svg><span class="lbl">Export</span></button>
@@ -282,9 +282,12 @@
         <div class="full-sum" id="fullSum"></div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
-          <div class="home-toggles" id="showHomeWrap" role="group" aria-label="Home on the chart">
-            <label class="switch small"><input type="checkbox" id="showEquity"> Home equity</label>
-            <label class="switch small"><input type="checkbox" id="showDebt"> Mortgage owed</label>
+          <div class="chart-toggles">
+            <label class="switch small"><input type="checkbox" id="showPaid"> Paid in vs growth</label>
+            <div class="home-toggles" id="showHomeWrap" role="group" aria-label="Home on the chart">
+              <label class="switch small"><input type="checkbox" id="showEquity"> Home equity</label>
+              <label class="switch small"><input type="checkbox" id="showDebt"> Mortgage owed</label>
+            </div>
           </div>
         </div>
         <div id="chartWrap" class="chart-wrap">

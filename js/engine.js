@@ -199,6 +199,14 @@
     const monthlyInflation = Math.pow(1 + s.inflation / 100, 1 / 12);
 
     const bal = accounts.map((a) => a.balance);
+    // net contributions per account: the starting balance plus everything paid in (bonus and
+    // match included), less withdrawals. Money taken out comes off pro rata, the way a cost basis
+    // would, so what's left splits fairly between money paid in and growth.
+    const paid = accounts.map((a) => a.balance);
+    const takeOut = (i, amount) => {
+      if (bal[i] > 0) paid[i] -= paid[i] * Math.min(1, amount / bal[i]);
+      bal[i] -= amount;
+    };
     // partner's accounts run on the partner's age
     const off = accounts.map((a) => (s.couple.enabled && a.owner === "p2" ? s.couple.ageGap : 0));
     const incomeOf = (i) => (s.couple.enabled && accounts[i].owner === "p2" ? s.couple.income : s.income);
@@ -247,7 +255,7 @@
       const mortgage = home.owned ? home.loan : 0;
       const equity = homeValue - mortgage;
       return {
-        age, balances, total, accessible, inflationIndex,
+        age, balances, paid: paid.slice(), total, accessible, inflationIndex,
         homeValue, mortgage, equity, netWorth: total + equity,
         retired: retireAge !== null && age >= retireAge,
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
@@ -287,8 +295,8 @@
         cashedOut[i] = true;
         const all = a.cashOutAmount === null;
         const amount = all ? bal[i] : Math.min(bal[i], a.cashOutAmount * inflationIndex);
-        bal[i] -= amount;
-        if (all) closed[i] = true;
+        takeOut(i, amount);
+        if (all) { closed[i] = true; paid[i] = 0; }
         let net = amount;
         const forHome = a.cashOutToHome && H;
         if (!forHome && a.earlyPenalty > 0 && !isAccessible(a, age + off[i])) {
@@ -348,6 +356,7 @@
           }
           const bonus = eligible * (a.bonus / 100);
           bal[i] += c + bonus;
+          paid[i] += c + bonus;
           yr.contributions += c;
           yr.bonuses += bonus;
           totals.contributions += c;
@@ -398,7 +407,7 @@
           const a = accounts[i];
           if (!a.includeInDrawdown || !isAccessible(a, age + off[i]) || bal[i] <= 0) continue;
           const take = Math.min(bal[i], need);
-          bal[i] -= take;
+          takeOut(i, take);
           need -= take;
           yr.withdrawals += take;
           totals.withdrawals += take;

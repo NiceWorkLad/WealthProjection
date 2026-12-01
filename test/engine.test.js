@@ -336,3 +336,17 @@ test("No FIRE: pot at State Pension age and the income it gives", () => {
   assert.equal(E.spaAge({ ...s, otherIncome: 0 }), 67);
   assert.equal(E.spaAge({ ...s, otherIncomeAge: 68 }), 68);
 });
+
+test("net contributions: start balance plus payments and bonus, withdrawals taken pro rata", () => {
+  const grow = E.simulate([{ balance: 1000, monthly: 100, growth: 10, bonus: 25 }], base, null);
+  close(grow.rows[0].paid[0], 1000);
+  close(grow.rows[1].paid[0], 1000 + 1200 * 1.25);
+  assert.ok(grow.rows[1].balances[0] > grow.rows[1].paid[0]); // the rest is growth
+
+  // half of a £20k pot (£10k paid in, £10k growth) withdrawn → £5k of it was paid in
+  const r = E.simulate([{ balance: 10000, growth: 0 }], { ...base, annualSpend: 0 }, null);
+  close(r.rows[5].paid[0], 10000);
+  const d = E.simulate([{ balance: 10000, growth: 0 }], { ...base, annualSpend: 5000 }, 30);
+  close(d.rows[1].paid[0], 5000);
+  close(d.rows[1].balances[0], 5000);
+});

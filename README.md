@@ -1,0 +1,61 @@
+# Wealth Projection
+
+An all-purpose FIRE and wealth projection tool. Instead of one big compound-interest
+calculator, every account compounds on its own terms. Then they're stacked together,
+and retirement drawdown is simulated across them.
+
+No build step and no dependencies. It's plain HTML, CSS and JS, so it runs from any static host (or just open `index.html`).
+
+## What it models
+
+Each account has:
+
+| Field | What it does |
+|---|---|
+| Balance, monthly in | Starting money and regular contributions |
+| Growth % / yr | Nominal annual return, compounded monthly |
+| Fees % / yr | Taken off the growth rate |
+| Raise contributions % / yr | Contributions step up each year (pay rises) |
+| Bonus / match % | Added on top of contributions, e.g. LISA 25% bonus, pension tax relief, employer match |
+| …on max per year | Cap on contributions that earn the bonus (LISA: £4,000) |
+| Stop paying in at age | e.g. LISA contributions end at 50 |
+| Accessible from age | Locked until then (pension 57, LISA 60). Drawdown skips it until it unlocks |
+| Spend from this in retirement | Untick for things you won't sell, like your home |
+
+Presets fill in sensible UK defaults: S&S ISA, Lifetime ISA, workplace pension, SIPP, GIA,
+cash, crypto, property equity, and custom. Everything is editable.
+
+Global settings: current age, plan-until age, retirement spending (today's money), safe
+withdrawal rate, inflation, other income such as the State Pension from a given age.
+
+## What it tells you
+
+- **FIRE number**: spending ÷ SWR, and the age your total wealth reaches it.
+- **Earliest you can stop**: the earliest age where, stopping contributions and withdrawing
+  your (inflation-adjusted) spending, the money never runs short before your plan-until age.
+  Locked accounts and other income are taken into account. This is usually a more useful answer than the FIRE number
+  when a lot of your money sits in pensions.
+- Or pick a **fixed** age and see whether it works, and where it runs short (a bridging gap before pensions unlock is flagged).
+- A stacked chart per account (today's or future money) with a hover breakdown, plus a year-by-year table.
+
+Drawdown takes from accounts **top to bottom** of the list, skipping anything locked, so the order is your withdrawal strategy.
+
+## Not modelled (yet)
+
+Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, debts.
+
+## Data
+
+Saved in your browser's localStorage. Use **Export** / **Import** to move it between devices as JSON.
+Nothing is sent anywhere.
+
+## Development
+
+```sh
+npm test          # node --test, engine unit tests
+python3 -m http.server   # or just open index.html
+```
+
+- `js/engine.js`: pure projection maths (works in Node and the browser)
+- `js/chart.js`: SVG stacked area chart
+- `js/app.js`: UI state, inputs, persistence

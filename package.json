@@ -1,0 +1,9 @@
+{
+  "name": "wealthprojection",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-account FIRE and wealth projection tool",
+  "scripts": {
+    "test": "node --test"
+  }
+}

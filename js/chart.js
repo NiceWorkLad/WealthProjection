@@ -1,0 +1,172 @@
+/*
+ * Stacked area chart (SVG, no dependencies).
+ * WealthChart.render(svg, tooltip, opts) — redraws everything each call.
+ */
+(function (root) {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const M = { top: 14, right: 16, bottom: 28, left: 58 };
+
+  function el(name, attrs, parent) {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+    return 10 * p;
+  }
+
+  function render(svg, tooltip, o) {
+    const { rows, accounts, basis, target, retireAge, ranOutAge, fmt, fmtShort } = o;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    tooltip.hidden = true;
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H || rows.length < 2) return;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
+
+    const scale = (r) => (basis === "real" ? 1 / r.inflationIndex : 1);
+    const vals = rows.map((r) => r.balances.map((b) => b * scale(r)));
+    const targets = rows.map((r) => (target ? (basis === "real" ? target : target * r.inflationIndex) : null));
+    // cumulative stacks: cum[row][k] = sum of accounts < k
+    const cum = vals.map((v) => {
+      const c = [0];
+      for (let i = 0; i < v.length; i++) c.push(c[i] + v[i]);
+      return c;
+    });
+    const maxTotal = Math.max(...cum.map((c) => c[c.length - 1]));
+    const maxTarget = Math.max(0, ...targets.filter((t) => t !== null));
+    // In today's money the target is flat, so always show it. In future money it
+    // inflates away; don't let it squash the bands — it's clipped instead.
+    const targetForScale = basis === "real" ? maxTarget : Math.min(maxTarget, Math.max(maxTotal * 1.5, targets[0] || 0));
+    const yMax = niceMax(Math.max(maxTotal, targetForScale) * 1.04);
+
+    const a0 = rows[0].age, a1 = rows[rows.length - 1].age;
+    const x = (age) => M.left + ((age - a0) / (a1 - a0)) * pw;
+    const y = (v) => M.top + ph - (v / yMax) * ph;
+    const clipId = "plotclip";
+    const defs = el("defs", {}, svg);
+    const cp = el("clipPath", { id: clipId }, defs);
+    el("rect", { x: M.left, y: M.top - 1, width: pw, height: ph + 2 }, cp);
+
+    // grid + y axis
+    const g = el("g", {}, svg);
+    const ticks = 5;
+    for (let i = 0; i <= ticks; i++) {
+      const v = (yMax / ticks) * i, yy = y(v);
+      el("line", { x1: M.left, x2: W - M.right, y1: yy, y2: yy, class: i ? "gridline" : "baseline" }, g);
+      const t = el("text", { x: M.left - 8, y: yy + 4, "text-anchor": "end" }, g);
+      t.textContent = fmtShort(v);
+    }
+    // x axis (ages)
+    const span = a1 - a0;
+    const perTick = pw / 8; // aim for ≤ ~8 labels
+    const step = [1, 2, 5, 10, 20].find((s) => (s / span) * pw >= Math.min(perTick, 44)) || 20;
+    let lastX = -Infinity;
+    for (let age = Math.ceil(a0 / step) * step; age <= a1; age += step) {
+      lastX = x(age);
+      const t = el("text", { x: lastX, y: H - 8, "text-anchor": "middle" }, g);
+      t.textContent = age;
+    }
+    if (W - M.right - lastX > 40) {
+      const xl = el("text", { x: W - M.right, y: H - 8, "text-anchor": "end" }, g);
+      xl.textContent = "age";
+    }
+
+    // shortfall region
+    if (ranOutAge !== null) {
+      el("rect", { x: x(ranOutAge), y: M.top, width: Math.max(0, x(a1) - x(ranOutAge)), height: ph, class: "runout" }, svg);
+    }
+
+    // bands
+    const bands = el("g", {}, svg);
+    accounts.forEach((acc, k) => {
+      const top = rows.map((r, i) => [x(r.age), y(cum[i][k + 1])]);
+      const bot = rows.map((r, i) => [x(r.age), y(cum[i][k])]).reverse();
+      const d = "M" + top.concat(bot).map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
+      el("path", { d, fill: `var(--series-${acc.slot})` }, bands);
+      // 2px surface gap along the top edge
+      const edge = "M" + top.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L");
+      el("path", { d: edge, class: "band", fill: "none" }, bands);
+    });
+
+    // direct labels (≤ 4 accounts), placed where each band is thickest
+    if (accounts.length <= 4) {
+      accounts.forEach((acc, k) => {
+        let best = -1, bi = 0;
+        const from = Math.floor(rows.length * 0.35);
+        for (let i = from; i < rows.length; i++) {
+          const th = y(cum[i][k]) - y(cum[i][k + 1]);
+          if (th > best) { best = th; bi = i; }
+        }
+        if (best < 18) return;
+        const xx = Math.min(Math.max(x(rows[bi].age), M.left + 50), W - M.right - 50);
+        const yy = (y(cum[bi][k]) + y(cum[bi][k + 1])) / 2 + 4;
+        const pill = el("rect", { class: "label-pill", rx: 5, ry: 5 }, svg);
+        const t = el("text", { x: xx, y: yy, "text-anchor": "middle", class: "direct-label" }, svg);
+        t.textContent = acc.name;
+        const bb = t.getBBox();
+        pill.setAttribute("x", bb.x - 6); pill.setAttribute("y", bb.y - 2);
+        pill.setAttribute("width", bb.width + 12); pill.setAttribute("height", bb.height + 4);
+      });
+    }
+
+    // FIRE target line
+    if (target) {
+      const d = "M" + rows.map((r, i) => x(r.age).toFixed(1) + "," + y(targets[i]).toFixed(1)).join("L");
+      el("path", { d, class: "target", "clip-path": `url(#${clipId})` }, svg);
+    }
+
+    // retirement marker
+    if (retireAge !== null && retireAge >= a0 && retireAge <= a1) {
+      const xx = x(retireAge);
+      el("line", { x1: xx, x2: xx, y1: M.top, y2: M.top + ph, class: "retire-line" }, svg);
+      const t = el("text", { x: xx + 6, y: M.top + 12, class: "retire-label" }, svg);
+      t.textContent = `Stop work · ${retireAge}`;
+      if (xx > W - 110) { t.setAttribute("x", xx - 6); t.setAttribute("text-anchor", "end"); }
+    }
+
+    // hover layer
+    const cross = el("line", { y1: M.top, y2: M.top + ph, class: "crosshair", visibility: "hidden" }, svg);
+    const hit = el("rect", { x: M.left, y: 0, width: pw, height: H, fill: "transparent" }, svg);
+    const move = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const age = a0 + ((px - M.left) / pw) * (a1 - a0);
+      const i = Math.max(0, Math.min(rows.length - 1, Math.round(age - a0)));
+      const r = rows[i];
+      const xx = x(r.age);
+      cross.setAttribute("x1", xx); cross.setAttribute("x2", xx);
+      cross.setAttribute("visibility", "visible");
+
+      const parts = [`<div class="t-head">Age ${Math.round(r.age)}${r.retired ? " · retired" : ""}</div>`];
+      for (let k = accounts.length - 1; k >= 0; k--) {
+        parts.push(`<div class="t-row"><span class="key" style="background:var(--series-${accounts[k].slot})"></span>` +
+          `<span>${esc(accounts[k].name)}</span><span class="n">${fmt(vals[i][k])}</span></div>`);
+      }
+      parts.push(`<div class="t-row t-total"><span>Total</span><span class="n">${fmt(cum[i][accounts.length])}</span></div>`);
+      if (target) parts.push(`<div class="t-row"><span>FIRE number</span><span class="n">${fmt(targets[i])}</span></div>`);
+      if (r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} that year</div>`);
+      if (r.shortfall > 0) parts.push(`<div class="t-note" style="color:var(--danger)">Short ${fmt(r.shortfall * scale(r))} that year</div>`);
+      tooltip.innerHTML = parts.join("");
+      tooltip.hidden = false;
+      const tw = tooltip.offsetWidth;
+      tooltip.style.left = (xx + 14 + tw > W ? xx - 14 - tw : xx + 14) + "px";
+      tooltip.style.top = M.top + 4 + "px";
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { tooltip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  root.WealthChart = { render, esc };
+})(window);

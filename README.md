@@ -6,6 +6,13 @@ and retirement drawdown is simulated across them.
 
 No build step and no dependencies. It's plain HTML, CSS and JS, so it runs from any static host (or just open `index.html`).
 
+## Pages
+
+- **Projection** (the default): the chart, as large as the screen allows, with the year readout beside
+  it and the headline numbers, retirement summary and FIRE types underneath.
+- **Your plan** (`#plan`): everything you enter. Overview and account details on one side; you,
+  income and home on the other. Back and Forward move between the two pages.
+
 ## What it models
 
 Each account has:
@@ -106,8 +113,8 @@ worth including your home), or the age it runs out. **Stop working** can also be
 - **Full screen** button (Esc to leave).
 - Arrow keys work across the app: ← → on switches, ↑ ↓ between Overview rows (Alt+↑ ↓ moves an
   account), ↑ ↓ through tick-box lists.
-- The panel beside the chart (below it on narrow screens) shows a breakdown of one year, so it never
-  covers the chart. It rests on your retirement year; hover (or focus the chart and use ← →, Shift for
+- The panel beside the chart (below it on narrow screens, at a fixed height so hovering never moves the
+  page) shows a breakdown of one year, so it never covers the chart. It rests on your retirement year; hover (or focus the chart and use ← →, Shift for
   5 years, Home / End) to see any other year:
   calendar year, working or retired, each account's value and share, the change on the year before,
   progress towards your FIRE target, which other targets you've passed, and withdrawals or shortfalls.

@@ -17,6 +17,10 @@
         <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1></div>
         <span class="sub" id="brandSub">Every account compounding on its own terms · saved in this browser only</span>
       </div>
+      <nav class="tabs" aria-label="Pages">
+        <a href="#projection" data-page="projection" aria-current="page"><svg data-icon="chart-area"></svg>Projection</a>
+        <a href="#plan" data-page="plan"><svg data-icon="layout-list"></svg>Your plan</a>
+      </nav>
       <button type="button" class="btn primary" id="wizardBtn" data-wizard><svg data-icon="presentation"></svg><span>Walk me through</span></button>
       <button type="button" class="btn" id="demoBtn"><svg data-icon="sparkles"></svg><span>Load demo</span></button>
       <button type="button" class="btn" id="clearBtn"><svg data-icon="eraser"></svg><span>Clear</span></button>
@@ -28,8 +32,9 @@
   </header>
 
   <main class="layout">
-    <!-- Inputs -->
-    <aside class="inputs">
+    <!-- Page: your plan (inputs) -->
+    <div class="inputs page" id="pagePlan" hidden>
+      <div class="plan-col">
       <section class="panel" id="overviewPanel">
         <div class="panel-head">
           <h2><svg data-icon="layout-list"></svg>Overview</h2>
@@ -46,6 +51,17 @@
         <div id="overview" class="overview"></div>
         <div id="ovTotal" class="ov-total"></div>
       </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2><svg data-icon="wallet"></svg>Account details</h2>
+          <button type="button" class="btn sm" id="expandAllBtn"><svg data-icon="chevrons-up-down"></svg><span>Open all</span></button>
+        </div>
+        <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Set the order in the Overview.</p>
+        <div id="accounts" class="accounts"></div>
+      </section>
+      </div>
+      <div class="plan-col">
 
       <section class="panel">
         <div class="panel-head">
@@ -151,15 +167,6 @@
         <div class="income-sum" id="incomeSum"></div>
       </section>
 
-      <section class="panel">
-        <div class="panel-head">
-          <h2><svg data-icon="wallet"></svg>Account details</h2>
-          <button type="button" class="btn sm" id="expandAllBtn"><svg data-icon="chevrons-up-down"></svg><span>Open all</span></button>
-        </div>
-        <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Set the order in the Overview.</p>
-        <div id="accounts" class="accounts"></div>
-      </section>
-
       <section class="panel" id="homePanel">
         <div class="panel-head">
           <h2><svg data-icon="house"></svg>Home &amp; mortgage</h2>
@@ -231,10 +238,11 @@
           <p class="hint" style="margin-top:12px">Mortgage payments come from your salary while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number.</p>
         </div>
       </section>
-    </aside>
+      </div>
+    </div>
 
-    <!-- Results -->
-    <section class="results">
+    <!-- Page: projection (results) -->
+    <section class="results page" id="pageProj">
       <div class="demo" id="demoBand" hidden>
         <span class="demo-stripe" aria-hidden="true"></span>
         <span class="demo-chip">Demo</span>
@@ -251,8 +259,6 @@
           <button type="button" class="btn" data-demo><svg data-icon="sparkles"></svg>Load demo</button>
         </div>
       </div>
-      <div class="tiles" id="tiles"></div>
-      <div class="retire-strip" id="retireStrip" hidden></div>
 
       <section class="panel chart-panel" id="chartPanel">
         <div class="panel-head">
@@ -286,11 +292,16 @@
             <svg id="chart" role="img" aria-label="Chart of projected wealth by account, by year"></svg>
             <div id="chartRange" class="range-bar" role="group" aria-label="Years shown"></div>
           </div>
-          <div id="tooltip" class="tooltip" aria-live="polite" hidden></div>
+          <div id="tooltip" class="tooltip" hidden></div>
         </div>
         <div id="tableWrap" class="table-wrap" hidden></div>
         <p class="footnote" id="chartFoot">Projections, not promises. Growth is smooth and assumed; real markets aren't. Tax on withdrawals isn't modelled — set spending to what you'd need <em>before</em> tax if pension income will be taxed.</p>
       </section>
+
+      <div class="details-strip">
+        <div class="tiles" id="tiles"></div>
+        <div class="retire-strip" id="retireStrip" hidden></div>
+      </div>
 
       <section class="panel" id="firePanel">
         <div class="panel-head">

@@ -851,6 +851,7 @@
   function openCard(id, focusName) {
     const a = state.accounts.find((x) => x.id === id);
     if (!a) return;
+    goPage("plan");
     a.open = true;
     const card = list.querySelector(`.account[data-id="${id}"]`);
     if (!card) return;
@@ -986,6 +987,7 @@
     state = emptyState();
     boot();
     setStatus("Cleared. Add your first account to start.");
+    goPage("plan");
     $("#addType").focus();
   }
 
@@ -1004,6 +1006,7 @@
     else if (ev.target.closest("[data-clear]")) clearAll();
     else if (ev.target.closest("[data-demo]")) loadDemo();
     else if (ev.target.closest("[data-add-first]")) {
+      goPage("plan");
       $("#addType").focus();
       $("#addBtn").click();
     }
@@ -1672,6 +1675,29 @@
   });
 
   // ---------- bridge for the walkthrough (js/wizard.js) ----------
+  // ======================================================================
+  // Pages: Projection (#projection, the default) and Your plan (#plan).
+  // The address bar follows, so Back and Forward move between them.
+  const pageFromHash = () => (location.hash === "#plan" ? "plan" : "projection");
+  function showPage(page) {
+    const plan = page === "plan";
+    if (plan && $("#chartPanel").classList.contains("full")) setFull(false);
+    const was = $("#pagePlan").hidden ? "projection" : "plan";
+    $("#pagePlan").hidden = !plan;
+    $("#pageProj").hidden = plan;
+    document.querySelectorAll(".tabs [data-page]").forEach((a) => {
+      if (a.dataset.page === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    if (!plan && state.ui.view === "chart") requestAnimationFrame(drawChart);
+    if (was !== page) window.scrollTo({ top: 0 });
+  }
+  function goPage(page) {
+    if (pageFromHash() !== page) history.pushState(null, "", "#" + page);
+    showPage(page);
+  }
+  window.addEventListener("popstate", () => showPage(pageFromHash()));
+  window.addEventListener("hashchange", () => showPage(pageFromHash()));
+
   window.WealthApp = {
     state: () => state,
     fmt,
@@ -1701,8 +1727,8 @@
       next.ui.fireShow = E.FIRE_TYPES.map((t) => t.key).filter((k) => k === next.ui.fireGoal || shown.has(k));
       state = next;
       boot();
-      setStatus(edit ? "Plan updated from the walkthrough." : "Plan built from the walkthrough. Fine-tune anything below.");
-      window.scrollTo({ top: 0 });
+      setStatus(edit ? "Plan updated from the walkthrough." : "Plan built from the walkthrough. Fine-tune anything in Your plan.");
+      goPage("projection");
     },
     showFull() { state.ui.view = "chart"; update(); setFull(true); },
     fireTypesFor: (accounts, settings) => E.fireTypes(accounts, settings, { stopAges: false }),
@@ -1713,6 +1739,7 @@
   bindSettings();
   renderFireList();
   boot();
+  showPage(pageFromHash());
   if ("ResizeObserver" in window) new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartPlot"));
   else window.addEventListener("resize", drawChart);
 })();

@@ -20,7 +20,19 @@ Each account has:
 | …on max per year | Cap on contributions that earn the bonus (LISA: £4,000) |
 | Stop paying in at age | e.g. LISA contributions end at 50 |
 | Accessible from age | Locked until then (pension 57, LISA 60). Drawdown skips it until it unlocks |
-| Spend from this in retirement | Untick for things you won't sell, like your home |
+| Early exit penalty % | Lost if you cash out before the access age, unless it's for a home (LISA: 25%) |
+| Spend from this in retirement | Untick for things you won't sell |
+| Cash out at age / amount | Take all of it (closes the account) or a set amount at an age, e.g. using the LISA for a house |
+| Towards home | Cashed-out money becomes the house deposit, or pays down the mortgage if you already own |
+
+### Home & mortgage
+
+Optional. Either you own it now (value + mortgage left) or you buy at an age, at a price given in
+today's money that grows with house prices until then. The deposit is every account cashed out
+"towards home" by then, plus any extra cash. The mortgage is a standard repayment mortgage
+(rate, term, monthly overpayments). Payments come from salary while working and from savings once
+retired, so an outstanding mortgage pushes your retirement later. Home equity counts towards net
+worth and shows as its own band on the chart, but it isn't counted towards the FIRE number.
 
 Presets fill in sensible UK defaults: S&S ISA, Lifetime ISA, workplace pension, SIPP, GIA,
 cash, crypto, property equity, and custom. Everything is editable.
@@ -42,7 +54,7 @@ Drawdown takes from accounts **top to bottom** of the list, skipping anything lo
 
 ## Not modelled (yet)
 
-Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, debts.
+Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
 
 ## Data
 

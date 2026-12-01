@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wealth Projection</title>
-  <meta name="description" content="Multi-account FIRE and wealth projection: each account compounds on its own terms, then drawdown is simulated across them.">
+  <meta name="description" content="Multi-account FIRE and wealth projection: each account compounds on its own terms, with home and mortgage, then drawdown is simulated across them.">
   <meta name="theme-color" content="#1b64be">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -27,18 +27,12 @@
     <aside class="inputs">
       <section class="panel">
         <h2>You</h2>
-        <div class="grid2">
+        <div class="grid4">
           <label class="field">Current age
             <input type="number" data-setting="currentAge" min="16" max="90" step="1">
           </label>
           <label class="field">Plan until age
             <input type="number" data-setting="endAge" min="40" max="110" step="1">
-          </label>
-          <label class="field">Annual spending in retirement
-            <span class="money"><span class="cur"></span><input type="number" data-setting="annualSpend" min="0" step="500"></span>
-          </label>
-          <label class="field">Safe withdrawal rate %
-            <input type="number" data-setting="swr" min="0.5" max="10" step="0.1">
           </label>
           <label class="field">Inflation %
             <input type="number" data-setting="inflation" min="0" max="15" step="0.1">
@@ -50,10 +44,16 @@
               <option value="€">€ EUR</option>
             </select>
           </label>
-          <label class="field">Other income (e.g. State Pension) / yr
+          <label class="field span2">Retirement spending / yr <small>today's money, excl. mortgage</small>
+            <span class="money"><span class="cur"></span><input type="number" data-setting="annualSpend" min="0" step="500"></span>
+          </label>
+          <label class="field span2">Safe withdrawal rate %
+            <input type="number" data-setting="swr" min="0.5" max="10" step="0.1">
+          </label>
+          <label class="field span2">Other income / yr <small>e.g. State Pension</small>
             <span class="money"><span class="cur"></span><input type="number" data-setting="otherIncome" min="0" step="100"></span>
           </label>
-          <label class="field">…starting at age
+          <label class="field span2">…starting at age
             <input type="number" data-setting="otherIncomeAge" min="0" max="110" step="1">
           </label>
         </div>
@@ -61,7 +61,7 @@
           <legend>Stop working</legend>
           <label class="radio"><input type="radio" name="retireMode" value="auto"> As early as the money allows</label>
           <label class="radio"><input type="radio" name="retireMode" value="fixed"> At age
-            <input type="number" data-setting="retireAge" min="16" max="110" step="1" class="inline-num"></label>
+            <input type="number" data-setting="retireAge" min="16" max="110" step="1" class="inline-num" aria-label="Retirement age"></label>
           <label class="radio"><input type="radio" name="retireMode" value="never"> Never (just show growth)</label>
         </fieldset>
       </section>
@@ -71,11 +71,48 @@
           <h2>Accounts</h2>
           <div class="add-row">
             <select id="addType" aria-label="Account type to add"></select>
-            <button type="button" class="btn primary" id="addBtn">Add</button>
+            <button type="button" class="btn primary" id="addBtn">Add account</button>
           </div>
         </div>
-        <p class="hint">Drawdown takes money from accounts top to bottom, skipping anything still locked. Use ↑ ↓ to set the order.</p>
+        <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Use ↑ ↓ to set the order.</p>
         <ol id="accounts" class="accounts"></ol>
+      </section>
+
+      <section class="panel" id="homePanel">
+        <div class="panel-head">
+          <h2>Home &amp; mortgage</h2>
+          <label class="switch"><input type="checkbox" data-home="enabled"> Include a home</label>
+        </div>
+        <div class="home-body">
+          <div class="grid4">
+            <label class="field">Buy at age <small>blank = own it now</small>
+              <input type="number" data-home="buyAge" min="16" max="100" step="1" placeholder="own now">
+            </label>
+            <label class="field" data-own-label>Price <small>today's money</small>
+              <span class="money"><span class="cur"></span><input type="number" data-home="price" min="0" step="1000"></span>
+            </label>
+            <label class="field">House prices % / yr
+              <input type="number" data-home="growth" step="0.1">
+            </label>
+            <label class="field" data-when="buying">Extra deposit <small>cash not in accounts</small>
+              <span class="money"><span class="cur"></span><input type="number" data-home="extraDeposit" min="0" step="500"></span>
+            </label>
+            <label class="field" data-when="owned">Mortgage left
+              <span class="money"><span class="cur"></span><input type="number" data-home="loan" min="0" step="1000"></span>
+            </label>
+            <label class="field">Mortgage rate %
+              <input type="number" data-home="rate" min="0" step="0.05">
+            </label>
+            <label class="field">Term (years)
+              <input type="number" data-home="termYears" min="1" max="40" step="1">
+            </label>
+            <label class="field">Overpay / month
+              <span class="money"><span class="cur"></span><input type="number" data-home="overpay" min="0" step="25"></span>
+            </label>
+          </div>
+          <div id="homeSummary" class="summary"></div>
+          <p class="hint">Mortgage payments come from your salary while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number. To put an account towards the deposit, set its <em>Cash out</em> age to your buying age and tick <em>Towards home</em>.</p>
+        </div>
       </section>
     </aside>
 
@@ -95,7 +132,10 @@
             <button type="button" data-view="table" aria-pressed="false">Table</button>
           </div>
         </div>
-        <div id="legend" class="legend"></div>
+        <div class="legend-row">
+          <div id="legend" class="legend"></div>
+          <label class="switch small" id="showHomeWrap"><input type="checkbox" id="showHome"> Show home equity</label>
+        </div>
         <div id="chartWrap" class="chart-wrap">
           <svg id="chart" role="img" aria-label="Stacked area chart of projected wealth by account"></svg>
           <div id="tooltip" class="tooltip" hidden></div>
@@ -109,15 +149,16 @@
   <template id="accountTpl">
     <li class="account">
       <div class="acc-head">
-        <span class="swatch" aria-hidden="true"></span>
         <input class="acc-name" data-field="name" aria-label="Account name">
+        <select class="acc-type" data-field="type" aria-label="Account type"></select>
         <div class="acc-tools">
           <button type="button" class="icon" data-act="up" aria-label="Move up">↑</button>
           <button type="button" class="icon" data-act="down" aria-label="Move down">↓</button>
           <button type="button" class="icon danger" data-act="remove" aria-label="Remove account">✕</button>
         </div>
       </div>
-      <div class="grid3">
+
+      <div class="grid4">
         <label class="field">Balance
           <span class="money"><span class="cur"></span><input type="number" data-field="balance" min="0" step="100"></span>
         </label>
@@ -127,36 +168,48 @@
         <label class="field">Growth % / yr
           <input type="number" data-field="growth" step="0.1">
         </label>
+        <label class="field">Fees % / yr
+          <input type="number" data-field="fee" min="0" step="0.05">
+        </label>
+        <label class="field">Bonus / match %
+          <input type="number" data-field="bonus" min="0" step="1">
+        </label>
+        <label class="field">…on max / yr
+          <span class="money"><span class="cur"></span><input type="number" data-field="bonusCap" min="0" step="100" placeholder="no cap"></span>
+        </label>
+        <label class="field">Raise payments % / yr
+          <input type="number" data-field="contribGrowth" step="0.5">
+        </label>
+        <label class="field">Stop paying in at
+          <input type="number" data-field="stopAge" min="0" step="1" placeholder="retiring">
+        </label>
+        <label class="field">Accessible from age
+          <input type="number" data-field="accessAge" min="0" step="1" placeholder="any time">
+        </label>
+        <label class="field">Early exit penalty %
+          <input type="number" data-field="earlyPenalty" min="0" max="100" step="1">
+        </label>
+        <label class="field check span2">
+          <input type="checkbox" data-field="includeInDrawdown"> Spend from this in retirement
+        </label>
       </div>
-      <details class="advanced">
-        <summary><span class="acc-type"></span> · <span class="acc-summary"></span></summary>
-        <div class="grid3">
-          <label class="field">Type
-            <select data-field="type"></select>
+
+      <div class="cashout">
+        <div class="cashout-title">Cash out <small>use it for something, e.g. a house deposit</small></div>
+        <div class="grid4">
+          <label class="field">At age
+            <input type="number" data-field="cashOutAge" min="0" step="1" placeholder="never">
           </label>
-          <label class="field">Fees % / yr
-            <input type="number" data-field="fee" min="0" step="0.05">
+          <label class="field">Amount <small>today's money</small>
+            <span class="money"><span class="cur"></span><input type="number" data-field="cashOutAmount" min="0" step="100" placeholder="all of it"></span>
           </label>
-          <label class="field">Raise contributions % / yr
-            <input type="number" data-field="contribGrowth" step="0.5">
-          </label>
-          <label class="field">Bonus / match % on contributions
-            <input type="number" data-field="bonus" min="0" step="1">
-          </label>
-          <label class="field">…on max per year
-            <span class="money"><span class="cur"></span><input type="number" data-field="bonusCap" min="0" step="100" placeholder="no cap"></span>
-          </label>
-          <label class="field">Stop paying in at age
-            <input type="number" data-field="stopAge" min="0" step="1" placeholder="when retired">
-          </label>
-          <label class="field">Accessible from age
-            <input type="number" data-field="accessAge" min="0" step="1" placeholder="any time">
-          </label>
-          <label class="field check">
-            <input type="checkbox" data-field="includeInDrawdown"> Spend from this in retirement
+          <label class="field check span2">
+            <input type="checkbox" data-field="cashOutToHome"> Towards home (deposit or paying off the mortgage)
           </label>
         </div>
-      </details>
+      </div>
+
+      <div class="acc-result"></div>
     </li>
   </template>
 

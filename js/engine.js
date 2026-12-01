@@ -4,8 +4,15 @@
  * Each account compounds on its own: growth rate, fees, monthly contributions,
  * yearly contribution increases, a bonus/match on contributions (optionally
  * capped per year), an age when contributions stop and an age when the money
- * becomes accessible. After retirement, spending is withdrawn from accessible
- * accounts in list order.
+ * becomes accessible. An account can be cashed out at an age — all of it
+ * (which closes the account) or a set amount — either spent or put towards a
+ * home. After retirement, spending is withdrawn from accessible accounts in
+ * list order.
+ *
+ * An optional home carries a repayment mortgage (debt). It can be owned already
+ * or bought at an age, with the deposit coming from cashed-out accounts plus
+ * any extra cash. Mortgage payments come from salary while working and are
+ * added to spending once retired.
  *
  * Works as a classic <script> (attaches window.WealthEngine) and in Node
  * (module.exports) so it can be tested without a browser.
@@ -16,44 +23,24 @@
   // Starting values per account type. Rates are nominal annual %.
   // These are sensible defaults, not advice — every field is editable.
   const PRESETS = {
-    isa: {
-      label: "Stocks & Shares ISA",
-      growth: 7, fee: 0.15, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-    },
+    isa: { label: "Stocks & Shares ISA", growth: 7, fee: 0.15 },
     lisa: {
-      label: "Lifetime ISA",
-      growth: 7, fee: 0.15, bonus: 25, bonusCap: 4000, stopAge: 50, accessAge: 60,
+      label: "Lifetime ISA", growth: 7, fee: 0.15, bonus: 25, bonusCap: 4000,
+      stopAge: 50, accessAge: 60, earlyPenalty: 25, cashOutToHome: true,
     },
-    pension: {
-      label: "Workplace pension",
-      growth: 6, fee: 0.5, bonus: 0, bonusCap: null, stopAge: null, accessAge: 57,
-    },
-    sipp: {
-      label: "SIPP",
-      growth: 7, fee: 0.25, bonus: 25, bonusCap: null, stopAge: 75, accessAge: 57,
-    },
-    gia: {
-      label: "General investment account",
-      growth: 7, fee: 0.15, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-    },
-    cash: {
-      label: "Cash savings",
-      growth: 3.5, fee: 0, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-    },
-    crypto: {
-      label: "Crypto",
-      growth: 8, fee: 0, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-    },
-    property: {
-      label: "Property equity",
-      growth: 3, fee: 0, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-      includeInDrawdown: false, // you live in it — counts toward net worth, not spending
-    },
-    custom: {
-      label: "Custom",
-      growth: 5, fee: 0, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
-    },
+    pension: { label: "Workplace pension", growth: 6, fee: 0.5, accessAge: 57 },
+    sipp: { label: "SIPP", growth: 7, fee: 0.25, bonus: 25, stopAge: 75, accessAge: 57 },
+    gia: { label: "General investment account", growth: 7, fee: 0.15 },
+    cash: { label: "Cash savings", growth: 3.5, fee: 0 },
+    crypto: { label: "Crypto", growth: 8, fee: 0 },
+    property: { label: "Other property equity", growth: 3, fee: 0, includeInDrawdown: false },
+    custom: { label: "Custom", growth: 5, fee: 0 },
   };
+  const PRESET_DEFAULTS = {
+    growth: 5, fee: 0, bonus: 0, bonusCap: null, stopAge: null, accessAge: null,
+    earlyPenalty: 0, cashOutToHome: false, includeInDrawdown: true,
+  };
+  for (const k in PRESETS) PRESETS[k] = { ...PRESET_DEFAULTS, ...PRESETS[k] };
 
   const num = (v, fallback = 0) => {
     const n = typeof v === "number" ? v : parseFloat(v);
@@ -79,6 +66,24 @@
       stopAge: optNum(a.stopAge),
       accessAge: optNum(a.accessAge),
       includeInDrawdown: a.includeInDrawdown !== false,
+      cashOutAge: optNum(a.cashOutAge),
+      cashOutAmount: optNum(a.cashOutAmount), // today's money; null = everything
+      cashOutToHome: a.cashOutToHome === true,
+      earlyPenalty: Math.max(0, num(a.earlyPenalty)), // % lost cashing out before accessAge (not for a home)
+    };
+  }
+
+  function normaliseHome(h) {
+    if (!h || !h.enabled) return null;
+    return {
+      buyAge: optNum(h.buyAge), // null = already own it
+      price: Math.max(0, num(h.price)), // today's money (or current value if owned)
+      growth: num(h.growth, 3),
+      extraDeposit: Math.max(0, num(h.extraDeposit)), // today's money, cash from outside the accounts
+      loan: Math.max(0, num(h.loan)), // outstanding mortgage, when already owned
+      rate: Math.max(0, num(h.rate, 4.5)),
+      termYears: Math.max(1, num(h.termYears, 25)),
+      overpay: Math.max(0, num(h.overpay)),
     };
   }
 
@@ -92,15 +97,25 @@
       swr: Math.max(0.1, num(s.swr, 4)),
       otherIncome: Math.max(0, num(s.otherIncome, 0)),
       otherIncomeAge: optNum(s.otherIncomeAge),
+      home: normaliseHome(s.home),
     };
+  }
+
+  /** Standard repayment-mortgage monthly payment. */
+  function mortgagePayment(loan, annualRatePct, years) {
+    const n = Math.round(years * 12);
+    if (loan <= 0 || n <= 0) return 0;
+    const r = annualRatePct / 100 / 12;
+    if (r === 0) return loan / n;
+    return (loan * r) / (1 - Math.pow(1 + r, -n));
   }
 
   /**
    * Run one projection.
    * @param {object[]} rawAccounts
-   * @param {object} rawSettings
+   * @param {object} rawSettings  (may include .home)
    * @param {number|null} retireAge  age contributions stop and drawdown starts; null = never
-   * @returns {{rows: object[], ranOutAge: number|null, totals: object}}
+   * @returns {{rows, ranOutAge, totals, accountTotals, home, events, settings, accounts}}
    *   rows: one per year boundary, from today (index 0) to endAge. Money is nominal;
    *   divide by row.inflationIndex for today's money.
    */
@@ -109,24 +124,43 @@
     const s = normaliseSettings(rawSettings);
     const months = (s.endAge - s.currentAge) * 12;
 
-    const monthlyRate = accounts.map((a) => {
-      const net = (a.growth - a.fee) / 100;
-      return Math.pow(1 + net, 1 / 12) - 1; // can be negative; floor at -100%
-    });
+    const monthlyRate = accounts.map((a) => Math.pow(1 + (a.growth - a.fee) / 100, 1 / 12) - 1);
     const monthlyInflation = Math.pow(1 + s.inflation / 100, 1 / 12);
 
     const bal = accounts.map((a) => a.balance);
+    const closed = accounts.map(() => false);
+    const cashedOut = accounts.map(() => false);
+    const accountTotals = accounts.map(() => ({ contributions: 0, bonuses: 0, cashOut: 0, penalty: 0, withdrawals: 0 }));
     let inflationIndex = 1;
     let ranOutAge = null;
+    const events = [];
 
-    const totals = { contributions: 0, bonuses: 0, growth: 0, withdrawals: 0, shortfall: 0 };
+    // ---- home state
+    const H = s.home;
+    const home = {
+      owned: false, value: 0, loan: 0, payment: 0, depositPool: 0,
+      boughtAge: null, price: 0, deposit: 0, startLoan: 0, paidOffAge: null,
+      interestPaid: 0, monthlyHomeGrowth: H ? Math.pow(1 + H.growth / 100, 1 / 12) : 1,
+      priceTrack: H ? H.price : 0,
+    };
+    if (H && (H.buyAge === null || H.buyAge <= s.currentAge)) {
+      home.owned = true;
+      home.value = H.price;
+      home.loan = H.loan;
+      home.startLoan = H.loan;
+      home.payment = mortgagePayment(H.loan, H.rate, H.termYears);
+      home.boughtAge = null; // already owned
+      if (H.loan <= 0) home.paidOffAge = s.currentAge;
+    }
+
+    const totals = { contributions: 0, bonuses: 0, growth: 0, withdrawals: 0, shortfall: 0, mortgagePaid: 0, cashOut: 0 };
     let yr = freshYear();
     const rows = [snapshot(0)];
 
     function freshYear() {
       return {
         contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
-        bonusUsed: accounts.map(() => 0),
+        mortgagePaid: 0, cashOut: 0, bonusUsed: accounts.map(() => 0),
       };
     }
 
@@ -134,21 +168,28 @@
       const age = s.currentAge + m / 12;
       const balances = bal.slice();
       const total = balances.reduce((x, y) => x + y, 0);
-      const accessible = balances.reduce(
-        (sum, b, i) => sum + (isAccessible(accounts[i], age) ? b : 0), 0);
+      const accessible = balances.reduce((sum, b, i) => sum + (isAccessible(accounts[i], age) ? b : 0), 0);
+      const homeValue = home.owned ? home.value : 0;
+      const mortgage = home.owned ? home.loan : 0;
+      const equity = homeValue - mortgage;
       return {
-        age,
-        balances,
-        total,
-        accessible,
-        inflationIndex,
+        age, balances, total, accessible, inflationIndex,
+        homeValue, mortgage, equity, netWorth: total + equity,
         retired: retireAge !== null && age >= retireAge,
-        contributions: yr.contributions,
-        bonuses: yr.bonuses,
-        withdrawals: yr.withdrawals,
-        otherIncome: yr.otherIncome,
-        shortfall: yr.shortfall,
+        contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
+        otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
+        cashOut: yr.cashOut,
       };
+    }
+
+    // Money put towards the home: deposit before purchase, lump-sum overpayment after.
+    function toHome(amount, age) {
+      if (!H) return amount; // no home configured — nowhere to put it
+      if (!home.owned) { home.depositPool += amount; return 0; }
+      const used = Math.min(amount, home.loan);
+      home.loan -= used;
+      if (home.loan <= 0.005 && home.paidOffAge === null) home.paidOffAge = age;
+      return amount - used; // anything left over comes back
     }
 
     for (let m = 0; m < months; m++) {
@@ -162,12 +203,57 @@
         bal[i] = Math.max(0, bal[i] + g);
         totals.growth += g;
       }
+      if (home.owned) home.value *= home.monthlyHomeGrowth;
 
-      // 2. contributions (+ bonus) while working
+      // 2. cash-outs (once, at the chosen age)
+      for (let i = 0; i < accounts.length; i++) {
+        const a = accounts[i];
+        if (cashedOut[i] || a.cashOutAge === null || age < a.cashOutAge) continue;
+        cashedOut[i] = true;
+        const all = a.cashOutAmount === null;
+        const amount = all ? bal[i] : Math.min(bal[i], a.cashOutAmount * inflationIndex);
+        bal[i] -= amount;
+        if (all) closed[i] = true;
+        let net = amount;
+        const forHome = a.cashOutToHome && H;
+        if (!forHome && a.earlyPenalty > 0 && !isAccessible(a, age)) {
+          const pen = amount * (a.earlyPenalty / 100);
+          net -= pen;
+          accountTotals[i].penalty += pen;
+        }
+        accountTotals[i].cashOut += amount;
+        yr.cashOut += amount;
+        totals.cashOut += amount;
+        let leftover = 0;
+        if (forHome) leftover = toHome(net, age);
+        if (leftover > 0) bal[i] += leftover; // overpaid a mortgage that was nearly gone — keep it
+        events.push({ age: Math.round(age * 12) / 12, type: "cashout", account: i, amount, net, toHome: !!forHome, closed: all });
+      }
+
+      // 3. buy the home
+      if (H && !home.owned && H.buyAge !== null && age >= H.buyAge) {
+        const price = home.priceTrack;
+        const deposit = home.depositPool + H.extraDeposit * inflationIndex;
+        home.owned = true;
+        home.value = price;
+        home.price = price;
+        home.deposit = Math.min(deposit, price);
+        home.loan = Math.max(0, price - deposit);
+        home.startLoan = home.loan;
+        home.payment = mortgagePayment(home.loan, H.rate, H.termYears);
+        home.boughtAge = age;
+        if (home.loan <= 0) home.paidOffAge = age;
+        const spare = deposit - home.deposit;
+        if (spare > 0 && accounts.length) bal[0] += spare; // more than the price: park the rest
+        home.depositPool = 0;
+        events.push({ age, type: "buy", price, deposit: home.deposit, loan: home.loan, payment: home.payment });
+      }
+
+      // 4. contributions (+ bonus) while working
       if (!retired) {
         for (let i = 0; i < accounts.length; i++) {
           const a = accounts[i];
-          if (a.monthly <= 0) continue;
+          if (closed[i] || a.monthly <= 0) continue;
           if (a.stopAge !== null && age >= a.stopAge) continue;
           const c = a.monthly * Math.pow(1 + a.contribGrowth / 100, yearIdx);
           let eligible = c;
@@ -181,10 +267,25 @@
           yr.bonuses += bonus;
           totals.contributions += c;
           totals.bonuses += bonus;
+          accountTotals[i].contributions += c;
+          accountTotals[i].bonuses += bonus;
         }
       }
 
-      // 3. drawdown in retirement (spending is in today's money, so inflate it)
+      // 5. mortgage payment (from salary while working, from savings once retired)
+      let mortgageDue = 0;
+      if (home.owned && home.loan > 0) {
+        const interest = home.loan * (H.rate / 100 / 12);
+        const pay = Math.min(home.payment + H.overpay, home.loan + interest);
+        home.loan = home.loan + interest - pay;
+        home.interestPaid += interest;
+        if (home.loan <= 0.005) { home.loan = 0; if (home.paidOffAge === null) home.paidOffAge = age + 1 / 12; }
+        mortgageDue = pay;
+        yr.mortgagePaid += pay;
+        totals.mortgagePaid += pay;
+      }
+
+      // 6. drawdown in retirement (spending is in today's money, so inflate it)
       if (retired) {
         let need = (s.annualSpend / 12) * inflationIndex;
         if (s.otherIncome > 0 && s.otherIncomeAge !== null && age >= s.otherIncomeAge) {
@@ -192,6 +293,7 @@
           yr.otherIncome += Math.min(inc, need);
           need = Math.max(0, need - inc);
         }
+        need += mortgageDue;
         for (let i = 0; i < accounts.length && need > 0; i++) {
           const a = accounts[i];
           if (!a.includeInDrawdown || !isAccessible(a, age) || bal[i] <= 0) continue;
@@ -200,6 +302,7 @@
           need -= take;
           yr.withdrawals += take;
           totals.withdrawals += take;
+          accountTotals[i].withdrawals += take;
         }
         if (need > 0.005) {
           yr.shortfall += need;
@@ -208,6 +311,7 @@
         }
       }
 
+      if (H && !home.owned) home.priceTrack *= home.monthlyHomeGrowth;
       inflationIndex *= monthlyInflation;
 
       if ((m + 1) % 12 === 0) {
@@ -216,7 +320,20 @@
       }
     }
 
-    return { rows, ranOutAge, totals, settings: s, accounts };
+    const homeSummary = H ? {
+      owned: home.owned,
+      alreadyOwned: home.boughtAge === null && home.owned,
+      boughtAge: home.boughtAge,
+      price: home.price,
+      deposit: home.deposit,
+      startLoan: home.startLoan,
+      payment: home.payment,
+      paidOffAge: home.paidOffAge,
+      interestPaid: home.interestPaid,
+      pendingDeposit: home.owned ? 0 : home.depositPool,
+    } : null;
+
+    return { rows, ranOutAge, totals, accountTotals, home: homeSummary, events, settings: s, accounts };
   }
 
   function isAccessible(account, age) {
@@ -229,7 +346,7 @@
     return s.annualSpend / (s.swr / 100);
   }
 
-  /** First age where total wealth (today's money) ≥ FIRE number, never retiring. */
+  /** First age where investments (today's money, home excluded) ≥ FIRE number, never retiring. */
   function fireNumberAge(rawAccounts, rawSettings) {
     const target = fireNumber(rawSettings);
     const { rows } = simulate(rawAccounts, rawSettings, null);
@@ -239,8 +356,8 @@
 
   /**
    * Earliest whole age you could stop working with the money never running
-   * short before endAge — respecting locked accounts (pensions, LISA) and
-   * any other income such as a State Pension.
+   * short before endAge — respecting locked accounts (pensions, LISA), cash-outs,
+   * remaining mortgage payments and any other income such as a State Pension.
    */
   function earliestSustainableAge(rawAccounts, rawSettings) {
     const s = normaliseSettings(rawSettings);
@@ -251,7 +368,7 @@
   }
 
   const api = {
-    PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge,
+    PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
     normaliseAccount, normaliseSettings,
   };
 

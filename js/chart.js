@@ -22,7 +22,8 @@
   }
 
   function render(svg, tooltip, o) {
-    const { rows, accounts, basis, target, retireAge, ranOutAge, fmt, fmtShort } = o;
+    // series: [{ name, color, values: nominal value per row }], drawn bottom → top
+    const { rows, series, basis, target, markers = [], ranOutAge, fmt, fmtShort, tooltipExtra } = o;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
     const W = svg.clientWidth, H = svg.clientHeight;
@@ -31,7 +32,7 @@
     const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
 
     const scale = (r) => (basis === "real" ? 1 / r.inflationIndex : 1);
-    const vals = rows.map((r) => r.balances.map((b) => b * scale(r)));
+    const vals = rows.map((r, i) => series.map((sr) => sr.values[i] * scale(r)));
     const targets = rows.map((r) => (target ? (basis === "real" ? target : target * r.inflationIndex) : null));
     // cumulative stacks: cum[row][k] = sum of accounts < k
     const cum = vals.map((v) => {
@@ -39,7 +40,7 @@
       for (let i = 0; i < v.length; i++) c.push(c[i] + v[i]);
       return c;
     });
-    const maxTotal = Math.max(...cum.map((c) => c[c.length - 1]));
+    const maxTotal = Math.max(0, ...cum.map((c) => c[c.length - 1]));
     const maxTarget = Math.max(0, ...targets.filter((t) => t !== null));
     // In today's money the target is flat, so always show it. In future money it
     // inflates away; don't let it squash the bands — it's clipped instead.
@@ -85,19 +86,19 @@
 
     // bands
     const bands = el("g", {}, svg);
-    accounts.forEach((acc, k) => {
+    series.forEach((acc, k) => {
       const top = rows.map((r, i) => [x(r.age), y(cum[i][k + 1])]);
       const bot = rows.map((r, i) => [x(r.age), y(cum[i][k])]).reverse();
       const d = "M" + top.concat(bot).map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
-      el("path", { d, fill: `var(--series-${acc.slot})` }, bands);
+      el("path", { d, fill: acc.color }, bands);
       // 2px surface gap along the top edge
       const edge = "M" + top.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L");
       el("path", { d: edge, class: "band", fill: "none" }, bands);
     });
 
     // direct labels (≤ 4 accounts), placed where each band is thickest
-    if (accounts.length <= 4) {
-      accounts.forEach((acc, k) => {
+    if (series.length <= 4) {
+      series.forEach((acc, k) => {
         let best = -1, bi = 0;
         const from = Math.floor(rows.length * 0.35);
         for (let i = from; i < rows.length; i++) {
@@ -122,14 +123,21 @@
       el("path", { d, class: "target", "clip-path": `url(#${clipId})` }, svg);
     }
 
-    // retirement marker
-    if (retireAge !== null && retireAge >= a0 && retireAge <= a1) {
-      const xx = x(retireAge);
-      el("line", { x1: xx, x2: xx, y1: M.top, y2: M.top + ph, class: "retire-line" }, svg);
-      const t = el("text", { x: xx + 6, y: M.top + 12, class: "retire-label" }, svg);
-      t.textContent = `Stop work · ${retireAge}`;
-      if (xx > W - 110) { t.setAttribute("x", xx - 6); t.setAttribute("text-anchor", "end"); }
-    }
+    // markers: retirement (solid) and events like buying a home (dotted)
+    const placed = [];
+    markers.forEach((mk) => {
+      if (mk.age < a0 || mk.age > a1) return;
+      const xx = x(mk.age);
+      const strong = mk.kind === "retire";
+      el("line", { x1: xx, x2: xx, y1: M.top, y2: M.top + ph, class: strong ? "retire-line" : "event-line" }, svg);
+      // stack labels that would collide
+      let row = 0;
+      while (placed.some((p) => p.row === row && Math.abs(p.x - xx) < 120)) row++;
+      placed.push({ x: xx, row });
+      const t = el("text", { x: xx + 6, y: M.top + 12 + row * 15, class: strong ? "retire-label" : "event-label" }, svg);
+      t.textContent = mk.label;
+      if (xx > W - 120) { t.setAttribute("x", xx - 6); t.setAttribute("text-anchor", "end"); }
+    });
 
     // hover layer
     const cross = el("line", { y1: M.top, y2: M.top + ph, class: "crosshair", visibility: "hidden" }, svg);
@@ -145,11 +153,12 @@
       cross.setAttribute("visibility", "visible");
 
       const parts = [`<div class="t-head">Age ${Math.round(r.age)}${r.retired ? " · retired" : ""}</div>`];
-      for (let k = accounts.length - 1; k >= 0; k--) {
-        parts.push(`<div class="t-row"><span class="key" style="background:var(--series-${accounts[k].slot})"></span>` +
-          `<span>${esc(accounts[k].name)}</span><span class="n">${fmt(vals[i][k])}</span></div>`);
+      for (let k = series.length - 1; k >= 0; k--) {
+        parts.push(`<div class="t-row"><span class="key" style="background:${series[k].color}"></span>` +
+          `<span>${esc(series[k].name)}</span><span class="n">${fmt(vals[i][k])}</span></div>`);
       }
-      parts.push(`<div class="t-row t-total"><span>Total</span><span class="n">${fmt(cum[i][accounts.length])}</span></div>`);
+      parts.push(`<div class="t-row t-total"><span>Total</span><span class="n">${fmt(cum[i][series.length])}</span></div>`);
+      if (tooltipExtra) parts.push(tooltipExtra(i, scale(r)));
       if (target) parts.push(`<div class="t-row"><span>FIRE number</span><span class="n">${fmt(targets[i])}</span></div>`);
       if (r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} that year</div>`);
       if (r.shortfall > 0) parts.push(`<div class="t-note" style="color:var(--danger)">Short ${fmt(r.shortfall * scale(r))} that year</div>`);

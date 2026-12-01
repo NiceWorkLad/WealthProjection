@@ -82,3 +82,70 @@ test("earliest sustainable age accounts for locked money", () => {
   // retire at R: ISA lasts 5 years → R ≥ 45
   assert.equal(E.earliestSustainableAge(accounts, s), 45);
 });
+
+// ---- cash-outs, home and mortgage ----
+
+test("mortgage payment matches the standard formula", () => {
+  // £200k over 25 years at 5% ≈ £1,169.18/month
+  close(E.mortgagePayment(200000, 5, 25), 1169.18, 0.01);
+  close(E.mortgagePayment(12000, 0, 1), 1000);
+});
+
+test("cashing out everything closes the account", () => {
+  const r = E.simulate([{ balance: 1000, monthly: 100, growth: 0, cashOutAge: 32 }], base, null);
+  close(r.rows[2].total, 3400); // row for age 32 is the moment you turn 32, before cashing out
+  assert.equal(r.rows[3].total, 0); // all gone…
+  assert.equal(r.rows[5].total, 0); // …and no more contributions
+  close(r.accountTotals[0].cashOut, 3400);
+});
+
+test("cashing out a set amount leaves the rest and keeps contributions going", () => {
+  const r = E.simulate([{ balance: 5000, monthly: 100, growth: 0, cashOutAge: 31, cashOutAmount: 2000 }], base, null);
+  close(r.rows[2].total, 5000 + 2400 - 2000);
+});
+
+test("LISA early penalty applies unless it's for a home", () => {
+  const lisa = { balance: 10000, growth: 0, accessAge: 60, earlyPenalty: 25, cashOutAge: 31 };
+  const spent = E.simulate([lisa], base, null);
+  close(spent.accountTotals[0].penalty, 2500);
+  const home = { enabled: true, buyAge: 31, price: 100000, growth: 0, rate: 0, termYears: 10 };
+  const forHome = E.simulate([{ ...lisa, cashOutToHome: true }], { ...base, home }, null);
+  close(forHome.accountTotals[0].penalty, 0);
+  close(forHome.home.deposit, 10000);
+  close(forHome.home.startLoan, 90000);
+});
+
+test("buying a home: deposit from accounts + extra cash, mortgage paid off on schedule", () => {
+  const home = { enabled: true, buyAge: 31, price: 200000, growth: 0, extraDeposit: 10000, rate: 0, termYears: 5 };
+  const r = E.simulate([{ balance: 30000, growth: 0, cashOutAge: 31, cashOutToHome: true }], { ...base, home }, null);
+  close(r.home.deposit, 40000);
+  close(r.home.payment, 160000 / 60);
+  assert.equal(r.rows[1].mortgage, 0); // row 1 = turning 31, just before buying
+  close(r.rows[2].mortgage, 160000 - 12 * (160000 / 60));
+  close(r.rows[3].mortgage, 160000 - 24 * (160000 / 60));
+  close(r.home.paidOffAge, 36, 0.01);
+  assert.equal(r.rows[10].mortgage, 0);
+  close(r.rows[10].equity, 200000);
+  close(r.rows[10].netWorth, 200000);
+});
+
+test("overpayments shorten the mortgage", () => {
+  const home = { enabled: true, price: 300000, loan: 100000, growth: 0, rate: 4, termYears: 25 };
+  const plain = E.simulate([], { ...base, endAge: 60, home }, null);
+  const over = E.simulate([], { ...base, endAge: 60, home: { ...home, overpay: 500 } }, null);
+  assert.ok(over.home.paidOffAge < plain.home.paidOffAge - 5);
+  assert.ok(over.home.interestPaid < plain.home.interestPaid);
+});
+
+test("mortgage payments come out of savings once retired", () => {
+  const home = { enabled: true, price: 100000, loan: 12000, growth: 0, rate: 0, termYears: 1 };
+  const r = E.simulate([{ balance: 100000, growth: 0 }], { ...base, annualSpend: 0, home }, 30);
+  close(r.rows[1].total, 88000);
+  close(r.rows[2].total, 88000);
+});
+
+test("home price grows until purchase", () => {
+  const home = { enabled: true, buyAge: 32, price: 100000, growth: 10, rate: 0, termYears: 10 };
+  const r = E.simulate([], { ...base, home }, null);
+  close(r.home.price, 121000, 1);
+});

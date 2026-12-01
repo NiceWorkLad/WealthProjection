@@ -582,3 +582,105 @@ body.wiz-open { overflow: hidden; }
 @media (max-width: 620px) { .wiz-keys { display: none; } }
 /* keep Back / Next lined up with the question on wide screens */
 .wiz-foot { padding-left: max(16px, calc((100vw - 760px) / 2)); padding-right: max(16px, calc((100vw - 760px) / 2)); }
+
+/* ---------- FIRE types ---------- */
+.fire-settings { border: 1px solid var(--line); background: var(--chrome-2); padding: 14px; margin-bottom: 12px; }
+.fire-list { border-top: 2px solid var(--fg); }
+.fire-row {
+  display: grid; align-items: center; gap: 6px 14px; padding: 12px 4px; border-bottom: 1px solid var(--hair);
+  grid-template-columns: 34px minmax(0, 1fr) 110px 120px 90px 96px;
+}
+.fire-row.main { box-shadow: inset .3em 0 0 var(--fg); }
+.fire-show { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+.fire-show input { width: 18px; height: 18px; margin: 0; accent-color: var(--fg); }
+.fire-show .dash { width: 22px; border-top: 2px dashed var(--muted); opacity: 0; }
+.fire-row.shown .fire-show .dash { opacity: 1; }
+.fire-row.main .fire-show .dash { border-top-color: var(--fg); border-top-width: 2.5px; }
+.fire-nm { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fire-nm b { font-size: 15.5px; }
+.fire-nm span { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.fire-nm .fire-spend { color: var(--fg); font-size: 12.5px; }
+.fire-need, .fire-when { display: flex; flex-direction: column; text-align: right; }
+.fire-need .k, .fire-when .k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.fire-need b { font-size: 17px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fire-when b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.fire-prog { display: flex; align-items: center; gap: 8px; }
+.fire-prog .bar { flex: 1; height: 8px; background: var(--chrome-2); border: 1px solid var(--line); }
+.fire-prog .bar i { display: block; height: 100%; background: var(--fg); }
+.fire-row.done .fire-prog .bar i { background: var(--accent); }
+.fire-prog .pc { font-size: 13px; font-weight: 700; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+@container (max-width: 700px) {
+  .fire-row {
+    grid-template-columns: 34px repeat(3, minmax(0, 1fr));
+    grid-template-areas: "show nm nm nm" ". prog prog prog" ". need w1 w2";
+    row-gap: 10px;
+  }
+  .fire-row > .fire-show { grid-area: show; align-self: start; padding-top: 2px; }
+  .fire-row > .fire-nm { grid-area: nm; }
+  .fire-row > .fire-prog { grid-area: prog; }
+  .fire-row > .fire-need { grid-area: need; text-align: left; }
+  .fire-row > .fire-when:nth-of-type(4) { grid-area: w1; text-align: left; }
+  .fire-row > .fire-when:nth-of-type(5) { grid-area: w2; text-align: left; }
+  .fire-when b, .fire-need b { font-size: 17px; }
+}
+#firePanel { container-type: inline-size; }
+.legend .line-key.main { border-top: 2.5px dashed var(--fg); }
+
+/* ---------- chart: targets + hover ---------- */
+#chart { outline: none; }
+#chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#chart .target { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 4; fill: none; opacity: 1; }
+#chart .target.main { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 7 4; }
+#chart .target-label { font-size: 11.5px; fill: var(--muted); font-weight: 700; }
+#chart .target-label.main { fill: var(--fg); }
+#chart .band-g { transition: opacity .12s; }
+#chart .band-g.dim { opacity: .28; }
+#chart .hover-dot { stroke: var(--chrome); stroke-width: 2; }
+#chart .hover-tdot { fill: var(--chrome); stroke: var(--muted); stroke-width: 1.5; }
+#chart .hover-tdot.main { stroke: var(--fg); stroke-width: 2; }
+#chart .crosshair { stroke: var(--fg); stroke-width: 1; opacity: .6; stroke-dasharray: 2 2; }
+
+.tooltip { min-width: 250px; max-width: 320px; padding: 0; transition: top .06s linear, left .06s linear; }
+.tooltip > * { padding-left: 14px; padding-right: 14px; }
+.tooltip .t-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-top: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
+.tooltip .t-age { font-size: 20px; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
+.tooltip .t-year { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.tooltip .t-chip { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; padding: 3px 7px; border: 1px solid var(--fg); }
+.tooltip .t-chip.ret { background: var(--fg); color: var(--chrome); }
+.tooltip .t-chip.short { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tooltip .t-rows { padding-top: 6px; padding-bottom: 4px; }
+.tooltip .t-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; margin: 0 -6px; font-size: 13px; }
+.tooltip .t-row.on { background: var(--chrome-2); font-weight: 700; box-shadow: inset 3px 0 0 var(--fg); }
+.tooltip .t-row .key { width: 10px; height: 10px; flex: none; }
+.tooltip .t-row .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tooltip .t-row .pc { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.tooltip .t-row .n { margin-left: 0; padding-left: 10px; min-width: 6.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.tooltip .t-total { display: flex; justify-content: space-between; border-top: 1px solid var(--fg); margin: 4px 0 0; padding-top: 7px; font-weight: 700; font-size: 15px; }
+.tooltip .t-delta { font-size: 12px; padding-bottom: 8px; }
+.tooltip .t-delta.up { color: var(--muted); }
+.tooltip .t-delta.down { color: var(--accent); }
+.tooltip .t-goal { border-top: 1px solid var(--hair); padding-top: 8px; padding-bottom: 8px; }
+.tooltip .t-goal-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.tooltip .t-bar { height: 7px; background: var(--chrome-2); border: 1px solid var(--line); margin: 5px 0 4px; }
+.tooltip .t-bar i { display: block; height: 100%; background: var(--fg); }
+.tooltip .t-goal-s { font-size: 12px; color: var(--muted); }
+.tooltip .t-others { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); padding-bottom: 8px; }
+.tooltip .t-others .ok { color: var(--fg); font-weight: 700; }
+.tooltip .t-others .i { width: 12px; height: 12px; stroke-width: 3; color: var(--accent); vertical-align: -.15em; margin-right: 2px; }
+.tooltip .t-note { font-size: 12px; color: var(--muted); padding-bottom: 6px; margin: 0; }
+.tooltip .t-note.bad { color: var(--accent); font-weight: 700; }
+.tooltip .t-note:last-child, .tooltip > :last-child { padding-bottom: 12px; }
+
+/* ---------- full-screen chart ---------- */
+body.chart-full { overflow: hidden; }
+/* the sticky results column makes its own stacking layer: lift it above the toolbar */
+body.chart-full .results { z-index: 40; }
+#chartPanel.full {
+  position: fixed; inset: 0; z-index: 30; margin: 0; border: 0; overflow: auto;
+  display: flex; flex-direction: column; padding: 16px max(20px, env(safe-area-inset-right, 0px)) 16px max(20px, env(safe-area-inset-left, 0px));
+}
+#chartPanel.full .chart-wrap { flex: 1; height: auto; min-height: 320px; }
+#chartPanel.full .table-wrap { flex: 1; max-height: none; }
+#chartPanel.full .panel-head h2 { font-size: 22px; }
+#chartPanel.full #chartFoot { display: none; }
+#fullBtn[aria-pressed="true"] { background: var(--fg); color: var(--chrome); }

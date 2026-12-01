@@ -202,6 +202,7 @@
             <button type="button" data-view="chart" aria-pressed="true">Chart</button>
             <button type="button" data-view="table" aria-pressed="false">Table</button>
           </div>
+          <button type="button" class="btn sm" id="fullBtn" aria-pressed="false"><svg data-icon="maximize-2"></svg><span>Full screen</span></button>
         </div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
@@ -215,7 +216,27 @@
           <div id="tooltip" class="tooltip" hidden></div>
         </div>
         <div id="tableWrap" class="table-wrap" hidden></div>
-        <p class="footnote">Projections, not promises. Growth is smooth and assumed; real markets aren't. Tax on withdrawals isn't modelled — set spending to what you'd need <em>before</em> tax if pension income will be taxed.</p>
+        <p class="footnote" id="chartFoot">Projections, not promises. Growth is smooth and assumed; real markets aren't. Tax on withdrawals isn't modelled — set spending to what you'd need <em>before</em> tax if pension income will be taxed.</p>
+      </section>
+
+      <section class="panel" id="firePanel">
+        <div class="panel-head">
+          <h2><svg data-icon="flame"></svg>FIRE types</h2>
+          <button type="button" class="btn sm" id="fireAdjustBtn" aria-expanded="false" aria-controls="fireSettings"><svg data-icon="sliders-horizontal"></svg>Adjust</button>
+        </div>
+        <p class="hint">The different ways people measure financial independence. Tick one to draw it on the chart. Amounts are in today's money.</p>
+        <div class="fire-settings" id="fireSettings" hidden>
+          <div class="grid4">
+            <label class="field">Lean spending / yr<span class="money"><span class="cur"></span><input type="number" data-fire="leanSpend" min="0" step="500"></span></label>
+            <label class="field">Chubby spending / yr<span class="money"><span class="cur"></span><input type="number" data-fire="chubbySpend" min="0" step="500"></span></label>
+            <label class="field">Fat spending / yr<span class="money"><span class="cur"></span><input type="number" data-fire="fatSpend" min="0" step="1000"></span></label>
+            <label class="field">Coast to age<input type="number" data-fire="coastAge" min="30" max="100" step="1"></label>
+            <label class="field span2">Barista: part-time income / yr<span class="money"><span class="cur"></span><input type="number" data-fire="baristaIncome" min="0" step="500"></span></label>
+            <label class="field span2">…until age<input type="number" data-fire="baristaUntil" min="30" max="100" step="1"></label>
+          </div>
+          <p class="hint" style="margin-top:8px">Leave a spending box empty to use a share of your normal spending (Lean 70%, Chubby 150%, Fat 200%).</p>
+        </div>
+        <div class="fire-list" id="fireList"></div>
       </section>
     </section>
   </main>

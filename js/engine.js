@@ -101,6 +101,10 @@
       swr: Math.max(0.1, num(s.swr, 4)),
       otherIncome: Math.max(0, num(s.otherIncome, 0)),
       otherIncomeAge: optNum(s.otherIncomeAge),
+      // more income streams (today's money): e.g. part-time work for Barista FIRE
+      extraIncome: (Array.isArray(s.extraIncome) ? s.extraIncome : [])
+        .map((x) => ({ amount: Math.max(0, num(x.amount)), from: optNum(x.from), to: optNum(x.to) }))
+        .filter((x) => x.amount > 0),
       home: normaliseHome(s.home),
     };
   }
@@ -129,7 +133,9 @@
    *   rows: one per year boundary, from today (index 0) to endAge. Money is nominal;
    *   divide by row.inflationIndex for today's money.
    */
-  function simulate(rawAccounts, rawSettings, retireAge) {
+  function simulate(rawAccounts, rawSettings, retireAge, opts = {}) {
+    // opts.stopContribAge: stop paying in from this age without starting drawdown (Coast FIRE)
+    const stopContribAge = opts.stopContribAge === undefined ? null : opts.stopContribAge;
     const accounts = rawAccounts.map(normaliseAccount);
     const s = normaliseSettings(rawSettings);
     const months = (s.endAge - s.currentAge) * 12;
@@ -260,7 +266,7 @@
       }
 
       // 4. contributions (+ bonus) while working
-      if (!retired) {
+      if (!retired && !(stopContribAge !== null && age >= stopContribAge)) {
         for (let i = 0; i < accounts.length; i++) {
           const a = accounts[i];
           if (closed[i] || a.monthly <= 0) continue;
@@ -302,6 +308,13 @@
           const inc = (s.otherIncome / 12) * inflationIndex;
           yr.otherIncome += Math.min(inc, need);
           need = Math.max(0, need - inc);
+        }
+        for (const x of s.extraIncome) {
+          if ((x.from === null || age >= x.from) && (x.to === null || age < x.to)) {
+            const inc = (x.amount / 12) * inflationIndex;
+            yr.otherIncome += Math.min(inc, need);
+            need = Math.max(0, need - inc);
+          }
         }
         need += mortgageDue;
         for (let i = 0; i < accounts.length && need > 0; i++) {
@@ -371,16 +384,118 @@
    * short before endAge — respecting locked accounts (pensions, LISA), cash-outs,
    * remaining mortgage payments and any other income such as a State Pension.
    */
-  function earliestSustainableAge(rawAccounts, rawSettings) {
+  function earliestSustainableAge(rawAccounts, rawSettings, settingsForAge) {
     const s = normaliseSettings(rawSettings);
     for (let age = s.currentAge; age < s.endAge; age++) {
-      if (simulate(rawAccounts, rawSettings, age).ranOutAge === null) return age;
+      const set = settingsForAge ? settingsForAge(age) : rawSettings;
+      if (simulate(rawAccounts, set, age).ranOutAge === null) return age;
     }
     return null;
   }
 
+  // ---------------------------------------------------------------------------
+  // FIRE types. All amounts are today's money.
+  // ---------------------------------------------------------------------------
+  const FIRE_DEFAULTS = { leanSpend: "", chubbySpend: "", fatSpend: "", baristaIncome: 12000, baristaUntil: 67, coastAge: 60 };
+  const FIRE_TYPES = [
+    { key: "lean", name: "Lean FIRE", blurb: "A bare-bones budget: essentials only." },
+    { key: "fire", name: "FIRE", blurb: "Your normal spending, from savings alone." },
+    { key: "chubby", name: "Chubby FIRE", blurb: "Comfortable: room for treats and travel." },
+    { key: "fat", name: "Fat FIRE", blurb: "Lavish: spend freely without worrying." },
+    { key: "barista", name: "Barista FIRE", blurb: "Part-time work covers some spending until a set age, so you need less saved." },
+    { key: "coast", name: "Coast FIRE", blurb: "Stop saving: growth alone reaches your FIRE number by your coast age. Work just covers today's bills." },
+  ];
+
+  function fireConfig(rawSettings) {
+    const f = { ...FIRE_DEFAULTS, ...(rawSettings.fire || {}) };
+    const spend = Math.max(0, num(rawSettings.annualSpend, 25000));
+    const pick = (v, mult) => (optNum(v) !== null ? Math.max(0, optNum(v)) : Math.round(spend * mult));
+    return {
+      lean: pick(f.leanSpend, 0.7), fire: spend, chubby: pick(f.chubbySpend, 1.5), fat: pick(f.fatSpend, 2),
+      baristaIncome: Math.max(0, num(f.baristaIncome, 12000)),
+      baristaUntil: optNum(f.baristaUntil),
+      coastAge: optNum(f.coastAge),
+    };
+  }
+
+  /** Blended real growth of what you hold today (falls back to what you pay into). */
+  function blendedRealGrowth(rawAccounts, rawSettings) {
+    const s = normaliseSettings(rawSettings);
+    const accs = rawAccounts.map(normaliseAccount).filter((a) => a.includeInDrawdown);
+    let w = accs.reduce((t, a) => t + a.balance, 0);
+    let g = w > 0 ? accs.reduce((t, a) => t + a.balance * (a.growth - a.fee), 0) / w : null;
+    if (g === null) {
+      w = accs.reduce((t, a) => t + a.monthly, 0);
+      g = w > 0 ? accs.reduce((t, a) => t + a.monthly * (a.growth - a.fee), 0) / w : 5;
+    }
+    return (1 + g / 100) / (1 + s.inflation / 100) - 1;
+  }
+
+  /**
+   * Every FIRE type for a plan.
+   * number: what you need (today's money). progress: invested today ÷ number (Coast: ÷ today's coast number).
+   * reachedAge: when you'd hit it if you keep working and saving.
+   * stopAge: earliest you could stop work (Barista: go part-time; Coast: stop saving).
+   */
+  function fireTypes(rawAccounts, rawSettings, opts = {}) {
+    // opts.stopAges === false skips the slow part (trying every stop age); handy while typing
+    const withStops = opts.stopAges !== false;
+    const s = normaliseSettings(rawSettings);
+    const cfg = fireConfig(rawSettings);
+    const base = simulate(rawAccounts, rawSettings, null);
+    const rows = base.rows;
+    const investedNow = rows[0].total;
+    const swr = s.swr / 100;
+    const hitAge = (target) => {
+      const r = rows.find((x) => x.total / x.inflationIndex >= target - 1e-6);
+      return r ? r.age : null;
+    };
+    const out = [];
+    for (const t of FIRE_TYPES) {
+      const o = { ...t, number: 0, progress: 0, reachedAge: null, stopAge: null, spend: null };
+      if (t.key === "lean" || t.key === "fire" || t.key === "chubby" || t.key === "fat") {
+        o.spend = cfg[t.key];
+        const set = { ...rawSettings, annualSpend: o.spend };
+        o.number = o.spend / swr;
+        o.reachedAge = hitAge(o.number);
+        o.stopAge = withStops ? earliestSustainableAge(rawAccounts, set) : undefined;
+      } else if (t.key === "barista") {
+        o.spend = s.annualSpend;
+        o.income = cfg.baristaIncome;
+        o.until = cfg.baristaUntil;
+        o.number = Math.max(0, s.annualSpend - cfg.baristaIncome) / swr;
+        o.reachedAge = hitAge(o.number);
+        const extra = Array.isArray(rawSettings.extraIncome) ? rawSettings.extraIncome : [];
+        o.stopAge = withStops ? earliestSustainableAge(rawAccounts, rawSettings, (age) => ({
+          ...rawSettings, extraIncome: [...extra, { amount: cfg.baristaIncome, from: age, to: cfg.baristaUntil }],
+        })) : undefined;
+      } else if (t.key === "coast") {
+        const full = s.annualSpend / swr;
+        const C = cfg.coastAge !== null ? Math.min(Math.max(cfg.coastAge, s.currentAge + 1), s.endAge) : Math.min(60, s.endAge);
+        const real = blendedRealGrowth(rawAccounts, rawSettings);
+        o.coastAge = C;
+        o.fullNumber = full;
+        o.realGrowth = real;
+        o.number = full / Math.pow(1 + real, C - s.currentAge);
+        // needed at each age (today's money) for the chart: discounted until the coast age
+        o.curve = rows.map((r) => (r.age >= C ? full : full / Math.pow(1 + real, C - r.age)));
+        for (let a = s.currentAge; withStops && a < C; a++) {
+          const sim = simulate(rawAccounts, rawSettings, null, { stopContribAge: a });
+          const r = sim.rows.find((x) => x.age >= C - 1e-6) || sim.rows[sim.rows.length - 1];
+          if (r.total / r.inflationIndex >= full - 1e-6) { o.reachedAge = a; break; }
+        }
+        if (!withStops) o.reachedAge = undefined;
+        o.stopAge = o.reachedAge;
+      }
+      o.progress = o.number > 0 ? investedNow / o.number : 1;
+      out.push(o);
+    }
+    return out;
+  }
+
   const api = {
     PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
+    fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth,
     normaliseAccount, normaliseSettings,
   };
 

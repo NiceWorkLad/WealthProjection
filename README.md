@@ -67,6 +67,33 @@ both or neither. With equity off, the bands above zero are just your investments
 
 Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
 
+## FIRE types
+
+The FIRE types panel shows the common flavours of financial independence side by side. For each:
+what you need (today's money), how far along you are now, the age you'd reach it if you keep saving,
+and the earliest age you could stop.
+
+| Type | What it means | Default |
+|---|---|---|
+| Lean FIRE | A bare-bones budget | 70% of your spending |
+| FIRE | Your normal spending | your spending |
+| Chubby FIRE | Comfortable, with room for treats | 150% |
+| Fat FIRE | Lavish | 200% |
+| Barista FIRE | Part-time work covers some spending until an age, so you need less saved. "Part-time from" is the earliest you could switch | £12,000/yr until 67 |
+| Coast FIRE | Stop saving: growth alone reaches your FIRE number by your coast age; work only covers today's bills. "Coasting from" is the earliest you could stop paying in | coast to 60 |
+
+All of it is adjustable under **Adjust**. Tick any type to draw it on the chart as a labelled dashed
+line (Coast FIRE is a rising curve: what you'd need at each age to coast). Targets count investments
+only, never your home.
+
+## Chart
+
+- **Full screen** button (Esc to leave).
+- Hover (or focus the chart and use ← →, Shift for 5 years, Home / End) for a breakdown of that year:
+  calendar year, working or retired, each account's value and share, the change on the year before,
+  progress towards your FIRE target, which other targets you've passed, and withdrawals or shortfalls.
+  The band under the pointer is highlighted.
+
 ## Walkthrough
 
 **Walk me through** (in the toolbar, the demo band and the empty page) opens a full-screen,

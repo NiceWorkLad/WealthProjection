@@ -172,3 +172,59 @@ test("term mode is unchanged by a stray payment value", () => {
   const r = E.simulate([], { ...base, home }, null);
   close(r.home.payment, 1169.18, 0.01);
 });
+
+// ---- FIRE types ----
+const ft = (accounts, settings) => Object.fromEntries(E.fireTypes(accounts, settings).map((t) => [t.key, t]));
+
+test("extra income streams only count within their ages", () => {
+  const set = { ...base, annualSpend: 12000, extraIncome: [{ amount: 6000, from: 30, to: 32 }] };
+  const r = E.simulate([{ balance: 100000, growth: 0 }], set, 30);
+  close(r.rows[1].withdrawals, 6000);
+  close(r.rows[3].withdrawals, 12000);
+});
+
+test("stopping contributions without retiring (Coast)", () => {
+  const r = E.simulate([{ monthly: 100, growth: 0 }], base, null, { stopContribAge: 31 });
+  close(r.rows[1].total, 1200);
+  close(r.rows[5].total, 1200);
+  assert.equal(r.rows[5].withdrawals, 0);
+});
+
+test("Lean/FIRE/Chubby/Fat: bigger budgets need more and take longer", () => {
+  const accounts = [{ balance: 50000, monthly: 1000, growth: 6 }];
+  const s = { currentAge: 30, endAge: 90, inflation: 2, annualSpend: 20000, swr: 4 };
+  const t = ft(accounts, s);
+  close(t.lean.number, 14000 / 0.04);
+  close(t.fire.number, 500000);
+  close(t.chubby.number, 750000);
+  close(t.fat.number, 1000000);
+  assert.ok(t.lean.stopAge < t.fire.stopAge && t.fire.stopAge < t.chubby.stopAge && t.chubby.stopAge < t.fat.stopAge);
+  assert.ok(t.lean.reachedAge < t.fat.reachedAge);
+  close(t.fire.progress, 50000 / 500000);
+});
+
+test("custom spending for a FIRE type overrides the multiplier", () => {
+  const t = ft([{ balance: 1 }], { ...base, annualSpend: 20000, fire: { fatSpend: 100000 } });
+  close(t.fat.number, 2500000);
+});
+
+test("Barista: part-time income lowers the number and lets you stop earlier", () => {
+  const accounts = [{ balance: 50000, monthly: 1000, growth: 6 }];
+  const s = { currentAge: 30, endAge: 90, inflation: 2, annualSpend: 20000, swr: 4, fire: { baristaIncome: 10000, baristaUntil: 60 } };
+  const t = ft(accounts, s);
+  close(t.barista.number, 250000);
+  assert.ok(t.barista.stopAge < t.fire.stopAge);
+});
+
+test("Coast: matches the compound-growth formula for a single account", () => {
+  // 5% real growth, no inflation, FIRE number 500k, coast to 60 from 30
+  const s = { currentAge: 30, endAge: 90, inflation: 0, annualSpend: 20000, swr: 4, fire: { coastAge: 60 } };
+  const t = ft([{ balance: 100000, monthly: 500, growth: 5 }], s);
+  close(t.coast.number, 500000 / Math.pow(1.05, 30), 1);
+  // with 100k today at 5%: 100k*1.05^30 = 432k < 500k, so not coasting yet; a few years of saving gets there
+  assert.ok(t.coast.reachedAge > 30 && t.coast.reachedAge < 40);
+  const sim = E.simulate([{ balance: 100000, monthly: 500, growth: 5 }], s, null, { stopContribAge: t.coast.reachedAge });
+  assert.ok(sim.rows[30].total >= 500000);
+  assert.equal(t.coast.curve.length, 61);
+  close(t.coast.curve[30], 500000);
+});

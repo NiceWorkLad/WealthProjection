@@ -78,10 +78,11 @@
         currency: "£", otherIncome: 12000, otherIncomeAge: 67,
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
+        fire: { ...E.FIRE_DEFAULTS },
       },
       accounts: G.ordered(accounts, groups),
       groups,
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts" },
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"] },
       demo: true,
     };
   }
@@ -95,10 +96,11 @@
         currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67,
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS },
+        fire: { ...E.FIRE_DEFAULTS },
       },
       accounts: [],
       groups: [],
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts" },
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"] },
       demo: false,
     };
   }
@@ -127,6 +129,8 @@
     const savedHome = obj.settings && obj.settings.home;
     settings.home = { ...HOME_DEFAULTS, ...(savedHome && typeof savedHome === "object" ? savedHome : {}) };
     settings.home.enabled = !!(savedHome && savedHome.enabled);
+    const savedFire = obj.settings && obj.settings.fire;
+    settings.fire = { ...E.FIRE_DEFAULTS, ...(savedFire && typeof savedFire === "object" ? savedFire : {}) };
 
     // groups (files from before grouping have none)
     const seenIds = new Set();
@@ -153,6 +157,8 @@
       if (obj.ui.showDebt === undefined) ui.showDebt = obj.ui.showHome;
     }
     delete ui.showHome;
+    const fireKeys = E.FIRE_TYPES.map((t) => t.key);
+    ui.fireShow = Array.isArray(ui.fireShow) ? ui.fireShow.filter((k) => fireKeys.includes(k)) : ["fire"];
     return { settings, accounts: G.ordered(accounts, groups), groups, ui, demo: obj.demo === true };
   }
 
@@ -881,6 +887,113 @@
   document.querySelectorAll("[data-by]").forEach((b) => b.addEventListener("click", () => { state.ui.chartBy = b.dataset.by; update(); }));
 
   // ======================================================================
+  // FIRE types panel
+  // ======================================================================
+  const fireList = $("#fireList");
+  function renderFireList() {
+    fireList.innerHTML = E.FIRE_TYPES.map((t) => `
+      <div class="fire-row" data-key="${t.key}">
+        <label class="fire-show"><input type="checkbox" data-fire-show="${t.key}" aria-label="Show ${esc(t.name)} on the chart"><span class="dash" aria-hidden="true"></span></label>
+        <div class="fire-nm"><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span><span class="fire-spend"></span></div>
+        <div class="fire-need"><span class="k">Need</span><b class="v-need"></b></div>
+        <div class="fire-prog"><div class="bar"><i></i></div><span class="pc"></span></div>
+        <div class="fire-when"><span class="k k1"></span><b class="v1"></b></div>
+        <div class="fire-when"><span class="k k2"></span><b class="v2"></b></div>
+      </div>`).join("");
+  }
+  fireList.addEventListener("change", (ev) => {
+    const k = ev.target.dataset.fireShow;
+    if (!k) return;
+    const set = new Set(state.ui.fireShow);
+    if (ev.target.checked) set.add(k); else set.delete(k);
+    state.ui.fireShow = E.FIRE_TYPES.map((t) => t.key).filter((x) => set.has(x));
+    update();
+  });
+  $("#fireAdjustBtn").addEventListener("click", (ev) => {
+    const box = $("#fireSettings");
+    box.hidden = !box.hidden;
+    ev.currentTarget.setAttribute("aria-expanded", String(!box.hidden));
+  });
+  document.querySelectorAll("[data-fire]").forEach((inp) => inp.addEventListener("input", () => {
+    edited();
+    state.settings.fire[inp.dataset.fire] = inp.value;
+    update();
+  }));
+
+  let fireTimer = null;
+  let lastFire = null;
+  const fireOf = (key) => (lastFire || []).find((t) => t.key === key);
+  function paintFire(list, withStops) {
+    const s = state.settings;
+    const age = (a) => (a === null ? "—" : a === undefined ? "…" : ageStr(a));
+    for (const t of list) {
+      const row = fireList.querySelector(`.fire-row[data-key="${t.key}"]`);
+      if (!row) continue;
+      $("input", row).checked = state.ui.fireShow.includes(t.key);
+      row.classList.toggle("shown", state.ui.fireShow.includes(t.key));
+      row.classList.toggle("main", t.key === mainFireKey());
+      let spend = "";
+      if (t.spend !== null && t.key !== "barista") spend = `${fmt(t.spend)} a year`;
+      if (t.key === "barista") spend = `${fmt(t.spend)} a year, ${fmt(t.income)} of it from part-time work${t.until ? ` until ${t.until}` : ""}`;
+      if (t.key === "coast") spend = `Grows to ${fmt(t.fullNumber)} by ${t.coastAge} at about ${(t.realGrowth * 100).toFixed(1)}% a year after inflation`;
+      $(".fire-spend", row).textContent = spend;
+      $(".v-need", row).textContent = fmt(t.number);
+      const pct = Math.round(t.progress * 100);
+      $(".bar i", row).style.width = Math.min(100, pct) + "%";
+      $(".pc", row).textContent = pct >= 100 ? "Done" : pct + "%";
+      row.classList.toggle("done", pct >= 100);
+      if (t.key === "coast") {
+        $(".k1", row).textContent = "Coasting from";
+        $(".v1", row).textContent = !withStops ? "…" : t.reachedAge === null ? `Not before ${t.coastAge}` : ageStr(t.reachedAge);
+        $(".k2", row).textContent = "Retire at";
+        $(".v2", row).textContent = ageStr(t.coastAge);
+      } else {
+        $(".k1", row).textContent = "Reached at";
+        $(".v1", row).textContent = t.reachedAge === null ? `Not by ${s.endAge}` : age(t.reachedAge);
+        $(".k2", row).textContent = t.key === "barista" ? "Part-time from" : "Could stop at";
+        $(".v2", row).textContent = !withStops ? "…" : t.stopAge === null ? "Not in plan" : ageStr(t.stopAge);
+      }
+    }
+    // placeholders show what an empty spending box means
+    const spend = +s.annualSpend || 0;
+    const ph = { leanSpend: 0.7, chubbySpend: 1.5, fatSpend: 2 };
+    for (const k in ph) { const el = $(`[data-fire="${k}"]`); if (el) el.placeholder = `${Math.round(spend * ph[k]).toLocaleString("en-GB")} (auto)`; }
+  }
+  // the bold target: regular FIRE if shown, else the first one shown
+  const mainFireKey = () => (state.ui.fireShow.includes("fire") ? "fire" : state.ui.fireShow[0] || null);
+  function scheduleFireStops() {
+    clearTimeout(fireTimer);
+    fireTimer = setTimeout(() => {
+      const full = E.fireTypes(state.accounts, state.settings);
+      lastFire = full;
+      paintFire(full, true);
+    }, 160);
+  }
+
+  // ======================================================================
+  // Full-screen chart
+  // ======================================================================
+  function setFull(on) {
+    const panel = $("#chartPanel");
+    panel.classList.toggle("full", on);
+    document.body.classList.toggle("chart-full", on);
+    const btn = $("#fullBtn");
+    btn.setAttribute("aria-pressed", String(on));
+    btn.querySelector("span").textContent = on ? "Exit full screen" : "Full screen";
+    btn.querySelector("svg").outerHTML = ico(on ? "minimize-2" : "maximize-2");
+    if (state.ui.view === "chart") requestAnimationFrame(drawChart);
+    if (on) $("#chart").focus({ preventScroll: true });
+    else btn.focus();
+  }
+  $("#fullBtn").addEventListener("click", () => setFull(!$("#chartPanel").classList.contains("full")));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && $("#chartPanel").classList.contains("full") && !$("#colourPop").contains(document.activeElement)) {
+      // first Esc hides the tooltip (handled by the chart); a second one leaves full screen
+      if ($("#tooltip").hidden) setFull(false);
+    }
+  });
+
+  // ======================================================================
   // Results
   // ======================================================================
   let lastResult = null;
@@ -983,6 +1096,10 @@
     }
     $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${ico("info")}<span>${esc(b)}</span></div>`).join("");
 
+    lastFire = E.fireTypes(state.accounts, state.settings, { stopAges: false });
+    paintFire(lastFire, false);
+    scheduleFireStops();
+
     paintOverview(sim, refAge, sc);
     paintAccountResults(sim, refAge, sc);
     paintHome(sim, sc);
@@ -992,7 +1109,10 @@
     if (homeOn && state.ui.showEquity) legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
     if (homeOn && state.ui.showDebt && rows.some((r) => r.mortgage > 0)) legend.push(`<span class="item"><span class="key hatch"></span>Mortgage owed</span>`);
     buildSeries(rows).forEach((sr) => legend.push(`<span class="item"><span class="key" style="background:${sr.color}"></span>${esc(sr.name)}</span>`));
-    legend.push(`<span class="item"><span class="line-key"></span>FIRE number</span>`);
+    for (const k of state.ui.fireShow) {
+      const t = fireOf(k);
+      if (t) legend.push(`<span class="item"><span class="line-key${k === mainFireKey() ? " main" : ""}"></span>${esc(t.name)}</span>`);
+    }
     if (retireAge !== null && state.settings.retireMode !== "never") legend.push(`<span class="item"><span class="vline-key"></span>Stop work</span>`);
     $("#legend").innerHTML = legend.join("");
 
@@ -1126,8 +1246,17 @@
 
     const showEquity = !!sim.home && state.ui.showEquity;
     const showDebt = !!sim.home && state.ui.showDebt;
+    const shownFire = state.ui.fireShow.map(fireOf).filter(Boolean);
+    const targets = shownFire.map((t) => ({
+      key: t.key, label: t.name, main: t.key === mainFireKey(),
+      real: t.curve ? t.curve : rows.map(() => t.number),
+    }));
+    const year0 = new Date().getFullYear();
+    const age0 = rows[0].age;
     C.render($("#chart"), $("#tooltip"), {
-      rows, series, basis: state.ui.basis, target: fireNum, markers,
+      rows, series, basis: state.ui.basis, targets, markers,
+      yearOf: (age) => year0 + Math.round(age - age0),
+      invested: rows.map((r) => r.total),
       debt: showDebt && rows.some((r) => r.mortgage > 0) ? { name: "Mortgage owed", values: rows.map((r) => r.mortgage) } : null,
       // above zero is net worth only when equity is in the stack; otherwise it's just investments
       totalLabel: showEquity ? "Net worth" : sim.home ? "Invested" : "Total",
@@ -1173,6 +1302,7 @@
   // ---------- boot ----------
   function boot() {
     bindValues();
+    document.querySelectorAll("[data-fire]").forEach((inp) => { inp.value = state.settings.fire[inp.dataset.fire] ?? ""; });
     restructure(false);
   }
   function bindValues() {
@@ -1195,7 +1325,7 @@
     exportPlan: () => $("#exportBtn").click(),
     commitPlan(accounts, settings) {
       const next = emptyState();
-      next.settings = { ...next.settings, ...settings, home: { ...HOME_DEFAULTS, ...settings.home } };
+      next.settings = { ...next.settings, ...settings, home: { ...HOME_DEFAULTS, ...settings.home }, fire: { ...E.FIRE_DEFAULTS } };
       nextId = 1;
       next.accounts = accounts.map((a) => makeAccount(a.type, { ...a }));
       G.assignSlots(next.accounts);
@@ -1207,6 +1337,7 @@
   };
 
   bindSettings();
+  renderFireList();
   boot();
   if ("ResizeObserver" in window) new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartWrap"));
   else window.addEventListener("resize", drawChart);

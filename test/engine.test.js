@@ -304,3 +304,35 @@ test("a partner's LISA cashes out for a house at the partner's age", () => {
   close(r.home.deposit, 10000);
   close(r.home.boughtAge, 32, 0.01);
 });
+
+// ---- overpay for a while; No FIRE ----
+test("overpaying only for the first N years", () => {
+  const home = { enabled: true, price: 300000, loan: 120000, growth: 0, rate: 0, termYears: 10, overpay: 500, overpayYears: 2 };
+  const r = E.simulate([], { ...base, home }, null);
+  // normal payment 1,000/month; +500 for two years only
+  close(r.rows[1].mortgagePaid, 18000);
+  close(r.rows[2].mortgagePaid, 18000);
+  close(r.rows[3].mortgagePaid, 12000);
+  const always = E.simulate([], { ...base, home: { ...home, overpayYears: "" } }, null);
+  close(always.rows[3].mortgagePaid, 18000);
+});
+
+test("overpay years count from the purchase when buying later", () => {
+  const home = { enabled: true, buyAge: 32, price: 120000, growth: 0, rate: 0, termYears: 10, overpay: 500, overpayYears: 1 };
+  const r = E.simulate([], { ...base, home }, null);
+  close(r.rows[3].mortgagePaid, 18000); // first year after buying at 32
+  close(r.rows[4].mortgagePaid, 12000);
+});
+
+test("No FIRE: pot at State Pension age and the income it gives", () => {
+  const s = { currentAge: 30, endAge: 95, inflation: 0, annualSpend: 20000, swr: 4, otherIncome: 10000, otherIncomeAge: 67 };
+  const t = E.fireTypes([{ balance: 100000, growth: 0 }], s).find((x) => x.key === "none");
+  assert.equal(t.retireAge, 67);
+  close(t.pot, 100000);
+  close(t.safeIncome, 4000 + 10000);
+  close(t.progress, 14000 / 20000);
+  assert.ok(t.lastsTo > 67 && t.lastsTo < 95); // 100k + 10k/yr pension against 20k/yr spending
+  assert.equal(E.spaAge(s), 67);
+  assert.equal(E.spaAge({ ...s, otherIncome: 0 }), 67);
+  assert.equal(E.spaAge({ ...s, otherIncomeAge: 68 }), 68);
+});

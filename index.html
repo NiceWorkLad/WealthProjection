@@ -111,6 +111,7 @@
           <label class="radio"><input type="radio" name="retireMode" value="auto"> As early as the money allows</label>
           <label class="radio"><input type="radio" name="retireMode" value="fixed"> At age
             <input type="number" data-setting="retireAge" min="16" max="110" step="1" class="inline-num" aria-label="Retirement age"></label>
+          <label class="radio"><input type="radio" name="retireMode" value="spa"> At State Pension age <span class="muted-inline" id="spaLabel">(67)</span>, no FIRE</label>
           <label class="radio"><input type="radio" name="retireMode" value="never"> Never (just show growth)</label>
         </fieldset>
       </section>
@@ -221,6 +222,9 @@
               <label class="field">Overpay / month
                 <span class="money"><span class="cur"></span><input type="number" data-home="overpay" min="0" step="25"></span>
               </label>
+              <label class="field">…for the first <small>years</small>
+                <input type="number" data-home="overpayYears" min="1" max="40" step="1" placeholder="until paid off">
+              </label>
             </div>
           </section>
           <div id="homeWarn"></div>
@@ -248,6 +252,7 @@
         </div>
       </div>
       <div class="tiles" id="tiles"></div>
+      <div class="retire-strip" id="retireStrip" hidden></div>
 
       <section class="panel chart-panel" id="chartPanel">
         <div class="panel-head">

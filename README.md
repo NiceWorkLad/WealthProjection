@@ -35,7 +35,8 @@ Optional. The panel leads with the three numbers that matter: **house price**, *
   allowed even though it's otherwise locked), plus any cash from elsewhere.
 - **I own one now**: value now and mortgage left.
 - **Mortgage**: either set the term (the payment is worked out), or enter the monthly payment you
-  already pay (the term is however long it takes). Overpayments shorten it.
+  already pay (the term is however long it takes). Overpayments shorten it, either for the whole
+  mortgage or just the first few years (e.g. £200 a month for the first 5 years).
 
 Payments come from salary while working and from savings once retired, so an outstanding mortgage
 pushes your retirement later. Home equity counts towards net worth but not the FIRE number.
@@ -81,10 +82,19 @@ and the earliest age you could stop.
 | Fat FIRE | Lavish | 200% |
 | Barista FIRE | Part-time work covers some spending until an age, so you need less saved. "Part-time from" is the earliest you could switch | £12,000/yr until 67 |
 | Coast FIRE | Stop saving: growth alone reaches your FIRE number by your coast age; work only covers today's bills. "Coasting from" is the earliest you could stop paying in | coast to 60 |
+| No FIRE | Normal retirement: work until State Pension age, then see your pot, the safe income it gives (with the State Pension) and whether it covers your spending | State Pension age (67) |
 
 All of it is adjustable under **Adjust**. Tick any type to draw it on the chart as a labelled dashed
 line (Coast FIRE is a rising curve: what you'd need at each age to coast). Targets count investments
 only, never your home.
+
+## Retirement (drawdown)
+
+Under the headline tiles, the **Retirement** strip follows your money after you stop working, in
+today's money: net worth when you stop, what you draw each year on average (and what pensions and
+other income add), the lowest point, and what's left at the end of the plan (investments and net
+worth including your home), or the age it runs out. **Stop working** can also be set to
+**At State Pension age** for a normal, no-FIRE retirement.
 
 ## Chart
 

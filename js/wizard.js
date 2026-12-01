@@ -42,7 +42,7 @@
   };
   const JOINTABLE = new Set(["gia", "cash", "crypto", "property", "custom"]);
   const SCALE_ICON = { average: "trending-up", steady: "landmark", hospitality: "coins", trades: "briefcase", tech: "rocket", professional: "building-2", flat: "ban", custom: "sliders-horizontal" };
-  const GOAL_ICON = { lean: "piggy-bank", fire: "flame", chubby: "coins", fat: "sparkles", barista: "briefcase", coast: "sun" };
+  const GOAL_ICON = { lean: "piggy-bank", fire: "flame", chubby: "coins", fat: "sparkles", barista: "briefcase", coast: "sun", none: "calendar" };
 
   let draft = null;
   let at = 0;          // index into the current step list
@@ -70,7 +70,7 @@
       income: null, otherIncome: 12000, otherIncomeAge: 67,
       accounts: [],
       home: null, buyAge: age + 3, price: 250000, houseGrowth: 3, depositFrom: [], extraDeposit: 0,
-      rate: 4.5, termYears: 25, payMode: "term", payment: "", value: 250000, loan: 0,
+      rate: 4.5, termYears: 25, payMode: "term", payment: "", value: 250000, loan: 0, overpay: "", overpayYears: "",
       goal: null, leanSpend: "", chubbySpend: "", fatSpend: "", baristaIncome: 12000, baristaUntil: 67, coastAge: 60,
       retire: null, retireAge: Math.max(age + 1, 55),
     };
@@ -112,10 +112,11 @@
       payMode: home === "own" ? "payment" : h.payMode || "term",
       payment: home === "own" ? (h.payMode === "payment" && +h.payment > 0 ? +h.payment : Math.round(api().homePayment()) || "") : h.payment || "",
       value: num(h.price) ?? 250000, loan: num(h.loan) ?? 0,
+      overpay: +h.overpay > 0 ? +h.overpay : "", overpayYears: h.overpayYears ?? "",
       goal: st.ui.fireGoal || "fire",
       leanSpend: f.leanSpend ?? "", chubbySpend: f.chubbySpend ?? "", fatSpend: f.fatSpend ?? "",
       baristaIncome: f.baristaIncome ?? 12000, baristaUntil: f.baristaUntil ?? 67, coastAge: f.coastAge ?? 60,
-      retire: s.retireMode || "auto", retireAge: num(s.retireAge) ?? Math.max(age + 1, 55),
+      retire: s.retireMode === "spa" && st.ui.fireGoal === "none" ? null : s.retireMode || "auto", retireAge: num(s.retireAge) ?? Math.max(age + 1, 55),
     };
   }
 
@@ -143,18 +144,20 @@
     const st = api().state().settings;
     const home = d.home === "buy"
       ? { enabled: true, buyAge: d.buyAge, price: num(d.price) ?? 0, growth: num(d.houseGrowth) ?? 3, extraDeposit: num(d.extraDeposit) ?? 0,
-          loan: 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25, payMode: "term", lastBuyAge: d.buyAge }
+          loan: 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25, payMode: "term", lastBuyAge: d.buyAge,
+          overpay: num(d.overpay) ?? 0, overpayYears: d.overpayYears ?? "" }
       : d.home === "own"
         ? { enabled: true, buyAge: "", price: num(d.value) ?? 0, growth: num(d.houseGrowth) ?? 3,
             loan: num(d.loan) ?? 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25,
-            payMode: num(d.loan) > 0 ? "payment" : "term", payment: num(d.payment) ?? 0 }
+            payMode: num(d.loan) > 0 ? "payment" : "term", payment: num(d.payment) ?? 0,
+            overpay: num(d.overpay) ?? 0, overpayYears: d.overpayYears ?? "" }
         : { enabled: false };
     return {
       swr: d.edit ? st.swr : 4, inflation: d.edit ? st.inflation : 2.5,
       currentAge: d.currentAge, endAge: d.endAge, annualSpend: num(d.annualSpend) ?? 0,
       otherIncome: d.income === "none" ? 0 : num(d.otherIncome) ?? 0,
       otherIncomeAge: d.income === "none" ? "" : d.otherIncomeAge,
-      retireMode: d.retire || "auto", retireAge: d.retireAge,
+      retireMode: d.goal === "none" ? "spa" : d.retire || "auto", retireAge: d.retireAge,
       home,
       income: { pay: d.pay, scale: d.scale || "average", customGrowth: d.customGrowth, followPay: d.followPay !== false },
       couple: {
@@ -408,7 +411,7 @@
       list.push({
         key: "buy-mortgage", sec: "Home", title: "And the mortgage?",
         sub: "Typical rates are around 4 to 5%. 25 years is the usual term.",
-        body: () => `<div class="wiz-row">${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}${numberInput("termYears", "Term", { min: 1, max: 40, suffix: "years" })}</div>` + live(mortgageLive()),
+        body: () => `<div class="wiz-row">${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}${numberInput("termYears", "Term", { min: 1, max: 40, suffix: "years" })}</div>` + overpayRow() + live(mortgageLive()),
         live: mortgageLive,
         valid: () => (d.termYears >= 1 ? "" : "Enter a term in years."),
       });
@@ -422,7 +425,7 @@
         list.push({
           key: "own-mortgage", sec: "Home", title: "Your mortgage payments",
           sub: "It's on your statement or banking app.",
-          body: () => `<div class="wiz-row">${numberInput("payment", "Monthly payment", { money: true, min: 0, step: 10 })}${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}</div>` + live(ownLive()),
+          body: () => `<div class="wiz-row">${numberInput("payment", "Monthly payment", { money: true, min: 0, step: 10 })}${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}</div>` + overpayRow() + live(ownLive()),
           live: ownLive,
           valid: () => (d.payment > 0 ? "" : "Enter your monthly payment."),
         });
@@ -435,20 +438,27 @@
       sub: "It sets the target on your chart. You can compare all of them afterwards.",
       body: () => {
         const ft = goalTypes();
-        const need = (k) => { const t = ft.find((x) => x.key === k); return t ? `Need ${fmt(t.number)}` : ""; };
+        const need = (k) => {
+          const t = ft.find((x) => x.key === k);
+          if (!t) return "";
+          return k === "none" ? `About ${fmt(t.pot)} by ${t.retireAge}, giving ${fmt(t.safeIncome)} a year` : `Need ${fmt(t.number)}`;
+        };
         return choices("goal", E.FIRE_TYPES.map((t) => ({ v: t.key, icon: GOAL_ICON[t.key], title: t.name, desc: `${t.blurb} ${need(t.key)}` }))) + goalFollowUp() + live(goalLive());
       },
       live: goalLive,
-      autoAdvance: (v) => v === "fire",
+      autoAdvance: (v) => v === "fire" || v === "none",
       valid: () => (d.goal ? "" : "Pick one."),
+      next: d.goal === "none" ? (d.edit ? "Update my plan" : "Show my plan") : undefined,
+      final: d.goal === "none",
     });
 
-    // Stop working
-    list.push({
+    // Stop working (No FIRE already means State Pension age)
+    if (d.goal !== "none") list.push({
       key: "retire", sec: "Stop", title: "When would you like to stop working?",
       body: () => choices("retire", [
         { v: "auto", icon: "rocket", title: "As early as my money allows", desc: "We'll find the earliest age that works" },
         { v: "fixed", icon: "calendar", title: "At a set age", desc: "Check whether it works" },
+        { v: "spa", icon: "landmark", title: "At State Pension age", desc: "Normal retirement, no FIRE" },
         { v: "never", icon: "trending-up", title: "Not sure yet", desc: "Just show how it grows" },
       ]) + (d.retire === "fixed" ? `<div class="wiz-row narrow">${numberInput("retireAge", "Stop at age", { min: d.currentAge + 1, max: d.endAge - 1 })}</div>` : ""),
       valid: () => (!d.retire ? "Pick one." : d.retire === "fixed" && !(d.retireAge > d.currentAge && d.retireAge < d.endAge) ? `Pick an age between ${d.currentAge + 1} and ${d.endAge - 1}.` : ""),
@@ -531,6 +541,8 @@
     if (h.paymentTooLow) return `<span class="bad">That doesn't cover the interest, so the mortgage would never shrink.</span>`;
     return h.paidOffAge !== null ? `At that rate you'll be mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>.` : "";
   }
+  const overpayRow = () => `<div class="wiz-row">${numberInput("overpay", "Overpay a month", { money: true, min: 0, step: 25, placeholder: "0", note: "optional" })}${numberInput("overpayYears", "For the first", { min: 1, max: 40, suffix: "years", placeholder: "all", note: "blank = until paid off" })}</div>`;
+
   function goalTypes() {
     try { return api().fireTypesFor(rawAccounts(draft), settingsFrom(draft)); } catch (_) { return []; }
   }
@@ -549,6 +561,7 @@
     const t = goalTypes().find((x) => x.key === draft.goal);
     if (!t) return "";
     if (t.key === "coast") return `You'd need <b>${esc(fmt(t.number))}</b> invested today to coast to <b>${esc(fmt(t.fullNumber))}</b> by ${t.coastAge}.`;
+    if (t.key === "none") return `Working until <b>${t.retireAge}</b>, you'd have about <b>${esc(fmt(t.pot))}</b>, giving <b>${esc(fmt(t.safeIncome))}</b> a year with the State Pension: ${Math.round(t.progress * 100)}% of the ${esc(fmt(t.spend))} you plan to spend.`;
     return `You'd need <b>${esc(fmt(t.number))}</b> invested${t.reachedAge !== null && t.reachedAge !== undefined ? `, reached at about <b>${Math.floor(t.reachedAge)}</b> if you keep saving` : ""}.`;
   }
 

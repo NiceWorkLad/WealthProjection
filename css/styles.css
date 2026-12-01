@@ -767,3 +767,18 @@ body.chart-full .results { z-index: 40; }
 .ww-btn:hover { background: var(--line); }
 .ww-btn[aria-pressed="true"] { background: var(--fg); color: var(--chrome); box-shadow: inset 0 -3px 0 var(--accent); }
 .wiz-input input[type="text"] { font-weight: 700; }
+.muted-inline { color: var(--muted); }
+
+/* ---------- retirement (drawdown) strip ---------- */
+.retire-strip { background: var(--chrome); border: 1px solid var(--line); border-top: 0; margin-top: -16px; }
+.rs-head { display: flex; justify-content: space-between; gap: 10px; padding: 10px 16px 0; color: var(--muted); }
+.rs-note { font-size: 12px; }
+.rs-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rs-cell { padding: 6px 16px 12px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rs-cell:last-child { border-right: 0; }
+.rs-cell .k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.rs-cell b { font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.rs-cell .s { font-size: 12.5px; color: var(--muted); }
+.rs-cell.bad b { color: var(--accent); }
+@media (max-width: 1200px) { .rs-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rs-cell:nth-child(2) { border-right: 0; } }
+.fire-nm .goal-chip { color: #fff; font-size: 10px; line-height: 1.4; }

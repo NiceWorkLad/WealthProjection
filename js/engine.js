@@ -104,6 +104,7 @@
       payMode: h.payMode === "payment" ? "payment" : "term",
       payment: Math.max(0, num(h.payment)),
       overpay: Math.max(0, num(h.overpay)),
+      overpayYears: optNum(h.overpayYears), // overpay only for the first N years of the mortgage; null = until paid off
     };
   }
 
@@ -360,7 +361,9 @@
       let mortgageDue = 0;
       if (home.owned && home.loan > 0) {
         const interest = home.loan * (H.rate / 100 / 12);
-        const pay = Math.min(home.payment + H.overpay, home.loan + interest);
+        const since = age - (home.boughtAge === null ? s.currentAge : home.boughtAge);
+        const over = H.overpayYears === null || since < H.overpayYears - 1e-9 ? H.overpay : 0;
+        const pay = Math.min(home.payment + over, home.loan + interest);
         home.loan = home.loan + interest - pay;
         home.interestPaid += interest;
         if (home.loan <= 0.005) { home.loan = 0; if (home.paidOffAge === null) home.paidOffAge = age + 1 / 12; }
@@ -478,7 +481,14 @@
     { key: "fat", name: "Fat FIRE", blurb: "Lavish: spend freely without worrying." },
     { key: "barista", name: "Barista FIRE", blurb: "Part-time work covers some spending until a set age, so you need less saved." },
     { key: "coast", name: "Coast FIRE", blurb: "Stop saving: growth alone reaches your FIRE number by your coast age. Work just covers today's bills." },
+    { key: "none", name: "No FIRE", blurb: "Normal retirement: work until State Pension age, then see what your savings give you." },
   ];
+
+  /** State Pension age: when your later income starts, or 67. In your age. */
+  function spaAge(rawSettings, s) {
+    const a = s.otherIncome > 0 && s.otherIncomeAge !== null ? s.otherIncomeAge : 67;
+    return Math.min(Math.max(a, s.currentAge + 1), s.endAge);
+  }
 
   function fireConfig(rawSettings) {
     const f = { ...FIRE_DEFAULTS, ...(rawSettings.fire || {}) };
@@ -543,6 +553,23 @@
         o.stopAge = withStops ? earliestSustainableAge(rawAccounts, rawSettings, (age) => ({
           ...rawSettings, extraIncome: [...extra, { amount: cfg.baristaIncome, from: age, to: cfg.baristaUntil }],
         })) : undefined;
+      } else if (t.key === "none") {
+        // work until State Pension age, then: what's the pot, and what income does it give?
+        const R = spaAge(rawSettings, s);
+        o.retireAge = R;
+        const r = rows.find((x) => x.age >= R - 1e-6) || rows[rows.length - 1];
+        o.pot = r.total / r.inflationIndex;
+        o.potAccessible = r.accessible / r.inflationIndex;
+        o.stateIncome = s.otherIncome + (s.couple.enabled ? s.couple.otherIncome : 0);
+        o.safeIncome = o.pot * swr + o.stateIncome;
+        o.spend = s.annualSpend;
+        o.number = o.pot;
+        o.reachedAge = R;
+        o.stopAge = R;
+        o.lastsTo = withStops ? simulate(rawAccounts, rawSettings, R).ranOutAge : undefined;
+        o.progress = s.annualSpend > 0 ? o.safeIncome / s.annualSpend : 1;
+        out.push(o);
+        continue;
       } else if (t.key === "coast") {
         const full = s.annualSpend / swr;
         const C = cfg.coastAge !== null ? Math.min(Math.max(cfg.coastAge, s.currentAge + 1), s.endAge) : Math.min(60, s.endAge);
@@ -570,6 +597,7 @@
   const api = {
     PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
     fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
+    spaAge: (raw) => spaAge(raw, normaliseSettings(raw)),
     normaliseAccount, normaliseSettings,
   };
 

@@ -24,6 +24,7 @@
       id: nextId++,
       slot: null,
       groupId: null,
+      owner: "p1",
       open: false,
       type,
       name: p.label,
@@ -80,6 +81,7 @@
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
         fire: { ...E.FIRE_DEFAULTS },
         income: { pay: 30000, scale: "average", customGrowth: 3, followPay: true },
+        couple: { enabled: false, name1: "", name2: "", age2: "", otherIncome2: 12000, otherIncomeAge2: 67, income2: { pay: "", scale: "average", customGrowth: 3 } },
       },
       accounts: G.ordered(accounts, groups),
       groups,
@@ -99,6 +101,7 @@
         home: { ...HOME_DEFAULTS },
         fire: { ...E.FIRE_DEFAULTS },
         income: { pay: "", scale: "average", customGrowth: 3, followPay: true },
+        couple: { enabled: false, name1: "", name2: "", age2: "", otherIncome2: 12000, otherIncomeAge2: 67, income2: { pay: "", scale: "average", customGrowth: 3 } },
       },
       accounts: [],
       groups: [],
@@ -139,6 +142,13 @@
       ? { pay: "", scale: "average", customGrowth: 3, followPay: false, ...savedInc }
       : { pay: "", scale: "average", customGrowth: 3, followPay: false };
     if (!E.PAY_SCALES[settings.income.scale]) settings.income.scale = "average";
+    const savedCouple = obj.settings && obj.settings.couple;
+    const dc = d.settings.couple;
+    settings.couple = { ...dc, ...(savedCouple && typeof savedCouple === "object" ? savedCouple : {}) };
+    settings.couple.income2 = { ...dc.income2, ...((savedCouple && savedCouple.income2) || {}) };
+    settings.couple.enabled = !!settings.couple.enabled;
+    settings.couple.name1 = String(settings.couple.name1 || "").slice(0, 20);
+    settings.couple.name2 = String(settings.couple.name2 || "").slice(0, 20);
 
     // groups (files from before grouping have none)
     const seenIds = new Set();
@@ -196,6 +206,20 @@
   const ageStr = (a) => String(Math.floor(a + 1e-6));
   const esc = C.esc;
   const typeLabel = (a) => (E.PRESETS[a.type] || E.PRESETS.custom).label;
+  // couples: names, and the partner's age offset for their accounts
+  const isCouple = () => !!(state.settings.couple && state.settings.couple.enabled);
+  const name1 = () => (state.settings.couple && state.settings.couple.name1.trim()) || "You";
+  const name2 = () => (state.settings.couple && state.settings.couple.name2.trim()) || "Partner";
+  const poss = (n) => (n === "You" ? "Your" : n.endsWith("s") ? `${n}'` : `${n}'s`);
+  const ageGap = () => {
+    if (!isCouple()) return 0;
+    const a2 = parseFloat(state.settings.couple.age2);
+    return Number.isFinite(a2) ? Math.round(a2) - Math.round(+state.settings.currentAge || 0) : 0;
+  };
+  const offOf = (a) => (isCouple() && a.owner === "p2" ? ageGap() : 0);
+  const ownerName = (a) => (a.owner === "p2" ? name2() : a.owner === "joint" ? "Joint" : name1());
+  /** "52" or "52 / 50" (yours / partner's) */
+  const bothAges = (age) => (isCouple() ? `${ageStr(age)} / ${ageStr(age + ageGap())}` : ageStr(age));
   const groupOf = (a) => state.groups.find((g) => g.id === a.groupId) || null;
 
   // After anything that changes order, groups or colours
@@ -238,8 +262,8 @@
           // accounts paying the deposit cash out when you buy, so move them too
           let moved = false;
           for (const a of state.accounts) {
-            if (a.cashOutToHome && !blank(a.cashOutAge) && String(a.cashOutAge) === String(before) && !blank(h.buyAge)) {
-              a.cashOutAge = h.buyAge; moved = true;
+            if (a.cashOutToHome && !blank(a.cashOutAge) && !blank(before) && +a.cashOutAge === +before + offOf(a) && !blank(h.buyAge)) {
+              a.cashOutAge = +h.buyAge + offOf(a); moved = true;
             }
           }
           if (moved) syncCardFields();
@@ -248,6 +272,35 @@
         paintHomeMode();
         update();
       });
+    });
+    document.querySelectorAll("[data-couple]").forEach((inp) => inp.addEventListener("input", () => {
+      edited();
+      const c = state.settings.couple;
+      const k = inp.dataset.couple;
+      c[k] = inp.type === "text" ? inp.value : inp.value === "" ? "" : parseFloat(inp.value);
+      paintCoupleMode();
+      if (k === "name1" || k === "name2") { renderOverview(); renderAccounts(); renderDepositList(); }
+      update();
+    }));
+    $("#scaleSelect2").innerHTML = Object.entries(E.PAY_SCALES).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+    document.querySelectorAll("[data-couple-inc]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
+      edited();
+      const i2 = state.settings.couple.income2;
+      const k = inp.dataset.coupleInc;
+      i2[k] = inp.tagName === "SELECT" ? inp.value : inp.value === "" ? "" : parseFloat(inp.value);
+      paintCoupleMode();
+      update();
+    }));
+    $("[data-couple-seg]").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-v]");
+      if (!b) return;
+      edited();
+      const c = state.settings.couple;
+      c.enabled = b.dataset.v === "couple";
+      if (c.enabled && (c.age2 === "" || c.age2 === null)) { c.age2 = +state.settings.currentAge || 30; $('[data-couple="age2"]').value = c.age2; }
+      paintCoupleMode();
+      renderOverview(); renderAccounts(); renderDepositList();
+      update();
     });
     const scaleSel = $("#scaleSelect");
     scaleSel.innerHTML = Object.entries(E.PAY_SCALES).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
@@ -272,6 +325,28 @@
   function paintCurrency() {
     document.querySelectorAll(".cur").forEach((c) => { c.textContent = cur(); });
   }
+  function paintCoupleMode() {
+    const on = isCouple();
+    const c = state.settings.couple;
+    $("#coupleFields").hidden = !on;
+    $("#partnerIncome").hidden = !on;
+    $("[data-couple-seg]").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (on ? "couple" : "solo"))));
+    $("#youTitle").textContent = on ? `${name1() === "You" ? "You" : name1()} & ${name2()}` : "You";
+    document.querySelectorAll("[data-name2s]").forEach((el) => {
+      const lower = el.textContent.trim().charAt(0) === el.textContent.trim().charAt(0).toLowerCase();
+      const p = poss(name2());
+      el.textContent = lower && name2() === "Partner" ? "partner's" : p;
+    });
+    document.querySelectorAll("[data-name1s]").forEach((el) => { el.textContent = name1() === "You" ? "your" : poss(name1()); });
+    document.querySelectorAll("[data-mine]").forEach((el) => { el.textContent = on ? `${poss(name1())} other income` : "Other income"; });
+    $("#customGrowthField2").hidden = (c.income2 || {}).scale !== "custom";
+    const P2 = E.PAY_SCALES[(c.income2 || {}).scale] || E.PAY_SCALES.average;
+    $("#scaleNote2").textContent = `${P2.note}.`;
+    document.querySelectorAll('[data-by="people"]').forEach((b) => { b.hidden = !on; });
+    const buyLbl = $('[data-home="buyAge"]');
+    if (buyLbl) buyLbl.closest("label").firstChild.textContent = on ? `Buy at ${name1() === "You" ? "your" : poss(name1())} age ` : "Buy at age ";
+  }
+
   function paintIncomeMode() {
     const inc = state.settings.income;
     $("#customGrowthField").hidden = inc.scale !== "custom";
@@ -341,7 +416,7 @@
   }
   const paysDeposit = (a) => {
     const h = state.settings.home;
-    return a.cashOutToHome && !blank(a.cashOutAge) && !blank(h.buyAge) && +a.cashOutAge <= +h.buyAge;
+    return a.cashOutToHome && !blank(a.cashOutAge) && !blank(h.buyAge) && +a.cashOutAge <= +h.buyAge + offOf(a);
   };
   $("#depList").addEventListener("change", (ev) => {
     const id = ev.target.dataset.dep;
@@ -351,11 +426,11 @@
     edited();
     if (ev.target.checked) {
       a.cashOutToHome = true;
-      a.cashOutAge = h.buyAge;
+      a.cashOutAge = +h.buyAge + offOf(a); // the owner's age when you buy
       a.cashOutAmount = "";
     } else {
       a.cashOutToHome = false;
-      if (String(a.cashOutAge) === String(h.buyAge)) a.cashOutAge = "";
+      if (+a.cashOutAge === +h.buyAge + offOf(a)) a.cashOutAge = "";
     }
     syncCardFields();
     update();
@@ -435,8 +510,10 @@
   }
 
   function accountMeta(a) {
-    const bits = a.name.trim() === typeLabel(a) ? [] : [typeLabel(a)];
-    if (!blank(a.accessAge)) bits.push(`locked until ${a.accessAge}`);
+    const bits = [];
+    if (isCouple()) bits.push(ownerName(a));
+    if (a.name.trim() !== typeLabel(a)) bits.push(typeLabel(a));
+    if (!blank(a.accessAge)) bits.push(`locked until ${a.owner === "p2" && isCouple() ? poss(name2()) + " " : ""}${a.accessAge}`);
     if (+a.bonus > 0) bits.push(`+${a.bonus}% bonus`);
     if (!blank(a.cashOutAge)) bits.push(`cash out at ${a.cashOutAge}${a.cashOutToHome ? " → home" : ""}`);
     if (!a.includeInDrawdown) bits.push("not spent");
@@ -727,13 +804,23 @@
         $('[data-field="groupId"]', card).hidden = !hasGroups;
         card.querySelectorAll("[data-field]").forEach((inp) => {
           const f = inp.dataset.field;
-          if (f === "type" || f === "groupId") return;
+          if (f === "type" || f === "groupId" || f === "owner") return;
           if (inp.type === "checkbox") inp.checked = !!a[f];
           else inp.value = a[f] ?? "";
         });
         list.appendChild(card);
       }
     }
+    // whose account (couples only)
+    list.querySelectorAll(".account").forEach((card) => {
+      const a = state.accounts.find((x) => x.id === +card.dataset.id);
+      const sel = $('[data-field="owner"]', card);
+      sel.hidden = !isCouple();
+      sel.innerHTML = [["p1", name1()], ["p2", name2()], ["joint", "Joint"]].map(([v, l]) => `<option value="${v}"${(a.owner || "p1") === v ? " selected" : ""}>${esc(l)}</option>`).join("");
+      const note = $(".owner-note", card);
+      note.hidden = !(isCouple() && a.owner === "p2");
+      note.textContent = `Ages on this account (stop paying in, accessible from, cash out) are ${poss(name2())} ages.`;
+    });
     paintCurrency();
     paintExpandAll();
     if (state.settings.income) paintIncomeMode();
@@ -779,7 +866,7 @@
 
   list.addEventListener("input", (ev) => {
     const inp = ev.target; const f = inp.dataset.field;
-    if (!f || f === "type" || f === "groupId") return;
+    if (!f || f === "type" || f === "groupId" || f === "owner") return;
     const [, a] = findAcc(inp);
     if (!a) return;
     edited();
@@ -794,6 +881,12 @@
     const f = ev.target.dataset.field;
     const [, a] = findAcc(ev.target);
     if (!a) return;
+    if (f === "owner") {
+      edited();
+      a.owner = ev.target.value;
+      renderOverview(); renderAccounts(); renderDepositList(); update();
+      return;
+    }
     if (f === "groupId") {
       state.accounts = G.moveAccount(state.accounts, state.groups, a.id, ev.target.value || null, null);
       restructure();
@@ -1029,7 +1122,7 @@
     const { sim, retireAge } = lastResult;
     const never = state.settings.retireMode === "never";
     const pct = Math.round(g.progress * 100);
-    const v = (a) => (a === undefined ? "…" : a === null ? "—" : ageStr(a));
+    const v = (a) => (a === undefined ? "…" : a === null ? "—" : bothAges(a));
     const stopLabel = g.key === "coast" ? "Coasting from" : g.key === "barista" ? "Part-time from" : "Could stop at";
     const stopVal = g.key === "coast" ? v(g.reachedAge) : v(g.stopAge);
     const cell = (k, val, sub) => `<div class="fs-cell"><span class="k">${esc(k)}</span><b>${esc(val)}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</div>`;
@@ -1037,7 +1130,7 @@
       `<div class="fs-goal"><span class="k">Your goal</span><b>${esc(g.name)}</b><div class="bar"><i style="width:${Math.min(100, pct)}%"></i></div><span class="s">${pct >= 100 ? "Reached" : pct + "% there"} · need ${esc(fmt(g.number))}</span></div>`,
       cell(stopLabel, stopVal, g.key === "coast" ? `then retire at ${g.coastAge}` : g.key === "fire" ? "with money lasting to " + sim.settings.endAge : ""),
       cell("Reached at", g.key === "coast" ? `${g.coastAge}` : v(g.reachedAge), "if you keep saving"),
-      never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : `${retireAge}`, sim.ranOutAge === null ? "money lasts" : `short from ${Math.floor(sim.ranOutAge)}`),
+      never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : bothAges(retireAge), sim.ranOutAge === null ? "money lasts" : `short from ${Math.floor(sim.ranOutAge)}`),
     ];
     if (sim.home && sim.home.startLoan > 0) cells.push(cell("Mortgage-free", v(sim.home.paidOffAge), `${fmt(sim.home.payment)} a month`));
     box.innerHTML = `<div class="fs-cells">${cells.join("")}</div>
@@ -1087,9 +1180,19 @@
 
   const rowAt = (rows, age) => rows.find((r) => r.age >= age - 1e-6) || rows[rows.length - 1];
   const byGroups = () => state.ui.chartBy === "groups" && state.groups.length > 0;
+  const byPeople = () => state.ui.chartBy === "people" && isCouple();
+  const chartBy = () => (byPeople() ? "people" : byGroups() ? "groups" : "accounts");
 
   /** Series for chart & table: one per account, or one per group (+ "Not in a group"). */
   function buildSeries(rows) {
+    if (byPeople()) {
+      // one band per person (+ joint). Fixed colours so each person keeps theirs.
+      return [["p1", name1(), "var(--series-1)"], ["p2", name2(), "var(--series-2)"], ["joint", "Joint", "var(--series-3)"]]
+        .map(([o, nm, color]) => {
+          const idx = state.accounts.map((a, i) => ((a.owner || "p1") === o ? i : -1)).filter((i) => i >= 0);
+          return idx.length ? { name: nm, color, values: rows.map((r) => idx.reduce((t, i) => t + r.balances[i], 0)) } : null;
+        }).filter(Boolean);
+    }
     if (!byGroups()) {
       return state.accounts.map((a, k) => ({ name: a.name, color: `var(--series-${a.slot})`, values: rows.map((r) => r.balances[k]) }));
     }
@@ -1119,8 +1222,10 @@
     // toggles
     document.querySelectorAll("[data-basis]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.basis === state.ui.basis)));
     document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === state.ui.view)));
-    document.querySelectorAll("[data-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.by === (byGroups() ? "groups" : "accounts"))));
-    $("#byToggle").hidden = state.groups.length === 0;
+    document.querySelectorAll("[data-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.by === chartBy())));
+    $('[data-by="groups"]').hidden = state.groups.length === 0;
+    $('[data-by="people"]').hidden = !isCouple();
+    $("#byToggle").hidden = state.groups.length === 0 && !isCouple();
     $("#chartWrap").hidden = state.ui.view !== "chart";
     $("#tableWrap").hidden = state.ui.view !== "table";
     $("#chartTitle").textContent = real ? "Projected wealth · today's money" : "Projected wealth · future money";
@@ -1151,7 +1256,7 @@
     } else {
       const ok = sim.ranOutAge === null;
       tiles.push(tile(state.settings.retireMode === "auto" ? "Earliest you can stop" : "Stopping work at",
-        `Age ${retireAge}`, ok ? `money lasts to ${s.endAge}` : `runs short from age ${ageStr(sim.ranOutAge)}`, true));
+        `Age ${retireAge}`, (isCouple() ? `${name2()} ${retireAge + ageGap()} · ` : "") + (ok ? `money lasts to ${s.endAge}` : `runs short from age ${ageStr(sim.ranOutAge)}`), true));
     }
     const refAge = retireAge !== null && state.settings.retireMode !== "never" ? retireAge : Math.min(60, s.endAge);
     const at = rowAt(rows, refAge);
@@ -1196,8 +1301,8 @@
   function paintIncome(sim) {
     const inc = state.settings.income;
     const box = $("#incomeSum");
-    const pay = +inc.pay || 0;
-    if (!pay) { box.innerHTML = `<span class="muted">Add your take-home pay to see your savings rate and what's left each month.</span>`; return; }
+    const pay = (+inc.pay || 0) + (isCouple() ? +state.settings.couple.income2.pay || 0 : 0);
+    if (!pay) { box.innerHTML = `<span class="muted">Add ${isCouple() ? "your take-home pay (both of you)" : "your take-home pay"} to see your savings rate and what's left each month.</span>`; return; }
     const monthPay = pay / 12;
     const saving = state.accounts.reduce((t, a) => t + (+a.monthly || 0), 0);
     const h = sim.home;
@@ -1207,8 +1312,8 @@
     const r10 = sim.rows[Math.min(10, sim.rows.length - 1)];
     const cell = (k, v, sub, cls = "") => `<div class="cell ${cls}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}</div>`;
     box.innerHTML =
-      cell("Take-home", `${fmt(monthPay)}/mo`, `${fmt(r10.pay / r10.inflationIndex)} a year in 10 years (today's money)`) +
-      cell("Saving", `${fmt(saving)}/mo`, `${rate}% of your pay`, rate >= 50 ? "good" : "") +
+      cell(isCouple() ? "Take-home together" : "Take-home", `${fmt(monthPay)}/mo`, `${fmt(r10.pay / r10.inflationIndex)} a year in 10 years (today's money)`) +
+      cell("Saving", `${fmt(saving)}/mo`, `${rate}% of ${isCouple() ? "your combined" : "your"} take-home`, rate >= 50 ? "good" : "") +
       cell("Left to live on", `${fmt(left)}/mo`, mortgageNow ? `after ${fmt(mortgageNow)} mortgage` : "after saving", left < 0 ? "bad" : "");
     if (left < 0) box.insertAdjacentHTML("beforeend", `<div class="warn">You're putting away more than you take home. Check the monthly amounts on your accounts.</div>`);
   }
@@ -1262,14 +1367,14 @@
       const on = paysDeposit(a);
       // locked accounts can't pay a deposit (a pension at 33). A LISA can: a first home is its exception.
       const buyAt = blank(hs.buyAge) ? null : +hs.buyAge;
-      const locked = buyAt !== null && !blank(a.accessAge) && +a.accessAge > buyAt && !(+a.earlyPenalty > 0);
+      const locked = buyAt !== null && !blank(a.accessAge) && +a.accessAge > buyAt + offOf(a) && !(+a.earlyPenalty > 0);
       $("input", li).checked = on;
       $("input", li).disabled = locked && !on;
       li.style.opacity = locked && !on ? ".55" : "";
       $(".nm", li).textContent = a.name;
       const ev = sim.events.find((e) => e.type === "cashout" && e.account === i && e.toHome);
       let note = a.name.trim() === typeLabel(a) ? "" : typeLabel(a);
-      if (locked) note = `locked until ${a.accessAge}`;
+      if (locked) note = `locked until ${isCouple() && a.owner === "p2" ? poss(name2()) + " " : ""}${a.accessAge}`;
       let amt = "";
       if (on && ev) {
         const r = rowAt(rows, ev.age);
@@ -1333,7 +1438,7 @@
 
     const markers = [];
     const never = state.settings.retireMode === "never";
-    if (retireAge !== null && !never) markers.push({ age: retireAge, label: `Stop work · ${retireAge}`, kind: "retire" });
+    if (retireAge !== null && !never) markers.push({ age: retireAge, label: `Stop work · ${bothAges(retireAge)}`, kind: "retire" });
     if (sim.home && sim.home.boughtAge !== null) markers.push({ age: sim.home.boughtAge, label: `Buy home · ${ageStr(sim.home.boughtAge)}`, kind: "event" });
     if (sim.home && sim.home.paidOffAge !== null && sim.home.startLoan > 0) markers.push({ age: sim.home.paidOffAge, label: `Mortgage-free · ${ageStr(sim.home.paidOffAge)}`, kind: "event" });
 
@@ -1349,6 +1454,7 @@
     C.render($("#chart"), $("#tooltip"), {
       rows, series, basis: state.ui.basis, targets, markers,
       yearOf: (age) => year0 + Math.round(age - age0),
+      partner: isCouple() ? { name: name2(), name1: name1(), gap: ageGap() } : null,
       invested: rows.map((r) => r.total),
       debt: showDebt && rows.some((r) => r.mortgage > 0) ? { name: "Mortgage owed", values: rows.map((r) => r.mortgage) } : null,
       // above zero is net worth only when equity is in the stack; otherwise it's just investments
@@ -1367,7 +1473,7 @@
 
   function renderTable(rows, sc, homeOn) {
     const series = buildSeries(rows);
-    const head = ["Age", ...series.map((sr) => esc(sr.name)), "Invested"];
+    const head = [isCouple() ? `Age (${esc(name1())} / ${esc(name2())})` : "Age", ...series.map((sr) => esc(sr.name)), "Invested"];
     if (homeOn) head.push("Home value", "Mortgage", "Net worth");
     const hasPay = rows.some((r) => r.pay > 0);
     if (hasPay) head.push("Pay");
@@ -1378,7 +1484,7 @@
       const k = sc(r);
       const cls = [r.retired ? "retired" : "", r.shortfall > 0 ? "short" : ""].join(" ").trim();
       const m = (v) => (i && v ? fmt(v * k) : "");
-      const cells = [i === 0 ? `${Math.round(r.age)} (now)` : Math.round(r.age),
+      const cells = [i === 0 ? `${bothAges(r.age)} (now)` : bothAges(r.age),
         ...series.map((sr) => fmt(sr.values[i] * k)), `<strong>${fmt(r.total * k)}</strong>`];
       if (homeOn) cells.push(r.homeValue ? fmt(r.homeValue * k) : "", r.mortgage ? fmt(r.mortgage * k) : "", `<strong>${fmt(r.netWorth * k)}</strong>`);
       if (hasPay) cells.push(m(r.pay));
@@ -1413,8 +1519,11 @@
     });
     syncRetireRadios();
     paintCurrency();
+    document.querySelectorAll("[data-couple]").forEach((inp) => { inp.value = state.settings.couple[inp.dataset.couple] ?? ""; });
+    document.querySelectorAll("[data-couple-inc]").forEach((inp) => { inp.value = state.settings.couple.income2[inp.dataset.coupleInc] ?? ""; });
     paintHomeMode();
     paintIncomeMode();
+    paintCoupleMode();
   }
 
   // ---------- arrow keys, everywhere it makes sense ----------
@@ -1473,6 +1582,10 @@
         home: { ...HOME_DEFAULTS, ...(edit ? base.settings.home : {}), ...settings.home },
         fire: { ...E.FIRE_DEFAULTS, ...(edit ? base.settings.fire : {}), ...(settings.fire || {}) },
         income: { ...base.settings.income, ...(settings.income || {}) },
+        couple: {
+          ...base.settings.couple, ...(settings.couple || {}),
+          income2: { ...base.settings.couple.income2, ...((settings.couple || {}).income2 || {}) },
+        },
       };
       nextId = Math.max(0, ...accounts.map((a) => +a.id || 0)) + 1;
       next.accounts = accounts.map((a) => (a.id ? { ...a } : makeAccount(a.type, { ...a, id: undefined })));

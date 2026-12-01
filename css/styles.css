@@ -740,3 +740,30 @@ body.chart-full .results { z-index: 40; }
 .fs-cell .s { color: var(--muted); opacity: 1; }
 .fs-btns { display: flex; align-items: center; padding: 8px 14px; margin-left: auto; }
 @media (max-width: 700px) { .fs-goal, .fs-cell { flex: 1 1 45%; } }
+
+/* ---------- couples ---------- */
+.couple-fields { border: 1px solid var(--line); background: var(--chrome-2); padding: 14px; margin-bottom: 16px; }
+.couple-fields input[type="text"] { font: inherit; font-size: 15px; color: var(--fg); background: var(--chrome); border: 1px solid var(--line); border-radius: 0; padding: 7px 9px; width: 100%; text-transform: none; letter-spacing: 0; }
+.partner-income { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); }
+.partner-income h3 { margin-bottom: 12px; }
+.acc-owner { font: inherit; font-size: 13px; color: var(--fg); background: var(--chrome-2); border: 1px solid var(--line); border-radius: 0; padding: 5px 8px; max-width: 24%; }
+@media (max-width: 620px) { .acc-owner { max-width: none; flex: 1; } }
+.owner-chip { display: inline-block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; border: 1px solid var(--muted); color: var(--muted); padding: 0 5px; margin-right: 6px; vertical-align: 1px; }
+.owner-chip.p2 { border-color: var(--fg); color: var(--fg); }
+#chart .partner-age { font-size: 10.5px; fill: var(--muted); opacity: .85; }
+.tooltip .t-age2 { font-size: 14px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+/* card header wraps when there are several pickers (type, group, owner) */
+.acc-head { flex-wrap: wrap; row-gap: 8px; }
+.acc-head .acc-name { flex: 1 1 200px; }
+
+/* walkthrough: whose accounts */
+.wiz-whose { border: 1px solid var(--line); background: var(--chrome); }
+.ww-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--hair); flex-wrap: wrap; }
+.ww-row:last-child { border-bottom: 0; }
+.ww-type { display: flex; align-items: center; gap: 10px; flex: 1 1 200px; font-size: 16px; }
+.ww-type .i { color: var(--muted); width: 22px; height: 22px; }
+.ww-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.ww-btn { font: inherit; font-size: 15px; padding: 8px 14px; min-width: 88px; border: 1px solid var(--fg); background: var(--chrome); color: var(--fg); cursor: pointer; border-radius: 0; }
+.ww-btn:hover { background: var(--line); }
+.ww-btn[aria-pressed="true"] { background: var(--fg); color: var(--chrome); box-shadow: inset 0 -3px 0 var(--accent); }
+.wiz-input input[type="text"] { font-weight: 700; }

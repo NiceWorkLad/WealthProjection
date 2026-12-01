@@ -40,6 +40,7 @@
     isa: "7% a year is a common long-run guess for a global index fund.",
     gia: "Growth is a long-run guess before tax. 7% is common for a global index fund.",
   };
+  const JOINTABLE = new Set(["gia", "cash", "crypto", "property", "custom"]);
   const SCALE_ICON = { average: "trending-up", steady: "landmark", hospitality: "coins", trades: "briefcase", tech: "rocket", professional: "building-2", flat: "ban", custom: "sliders-horizontal" };
   const GOAL_ICON = { lean: "piggy-bank", fire: "flame", chubby: "coins", fat: "sparkles", barista: "briefcase", coast: "sun" };
 
@@ -62,6 +63,7 @@
     const age = num(s.currentAge) ?? 30;
     return {
       edit: false,
+      couple: null, name1: "", name2: "", age2: age, pay2: "", scale2: null, customGrowth2: 3, otherIncome2: 12000, otherIncomeAge2: 67,
       currentAge: age, endAge: num(s.endAge) ?? 95,
       pay: "", scale: null, customGrowth: 3, followPay: null,
       annualSpend: num(s.annualSpend) ?? 25000,
@@ -83,14 +85,19 @@
     const f = s.fire || {};
     const age = num(s.currentAge) ?? 30;
     const accounts = st.accounts.map((a) => ({
-      k: "a" + a.id, id: a.id, type: a.type, name: a.name,
+      k: "a" + a.id, id: a.id, type: a.type, name: a.name, owner: a.owner || "p1",
       balance: a.balance, monthly: a.monthly, growth: a.growth, orig: JSON.parse(JSON.stringify(a)),
     }));
     let home = "none";
     if (h.enabled) home = blank(h.buyAge) || +h.buyAge <= age ? "own" : "buy";
     const other = +s.otherIncome || 0;
+    const c = s.couple || {};
+    const c2 = c.income2 || {};
     return {
       edit: true,
+      couple: !!c.enabled, name1: c.name1 || "", name2: c.name2 || "", age2: num(c.age2) ?? age,
+      pay2: c2.pay ?? "", scale2: c2.scale || "average", customGrowth2: c2.customGrowth ?? 3,
+      otherIncome2: num(c.otherIncome2) ?? 12000, otherIncomeAge2: num(c.otherIncomeAge2) ?? 67,
       currentAge: age, endAge: num(s.endAge) ?? 95,
       pay: inc.pay ?? "", scale: inc.scale || "average", customGrowth: inc.customGrowth ?? 3, followPay: !!inc.followPay,
       annualSpend: num(s.annualSpend) ?? 25000,
@@ -123,8 +130,11 @@
         cashOutAge: "", cashOutAmount: "", cashOutToHome: P.cashOutToHome,
       };
       const a = { ...base, balance: num(e.balance) ?? 0, monthly: num(e.monthly) ?? 0, growth: num(e.growth) ?? (e.orig ? e.orig.growth : P.growth) };
+      a.owner = d.couple ? e.owner || "p1" : "p1";
+      if (!e.orig) a.name = accName(e);
+      const off = d.couple && a.owner === "p2" ? (num(d.age2) ?? d.currentAge) - d.currentAge : 0;
       const forHome = d.home === "buy" && d.depositFrom.includes(e.k);
-      if (forHome) { a.cashOutToHome = true; a.cashOutAge = d.buyAge; a.cashOutAmount = ""; }
+      if (forHome) { a.cashOutToHome = true; a.cashOutAge = d.buyAge + off; a.cashOutAmount = ""; }
       else if (e.orig && api().paysDeposit(e.orig)) { a.cashOutToHome = P.cashOutToHome; a.cashOutAge = ""; a.cashOutAmount = ""; }
       return a;
     });
@@ -147,6 +157,11 @@
       retireMode: d.retire || "auto", retireAge: d.retireAge,
       home,
       income: { pay: d.pay, scale: d.scale || "average", customGrowth: d.customGrowth, followPay: d.followPay !== false },
+      couple: {
+        enabled: !!d.couple, name1: d.name1 || "", name2: d.name2 || "", age2: d.couple ? d.age2 : "",
+        otherIncome2: d.couple && d.income !== "none" ? num(d.otherIncome2) ?? 0 : 0, otherIncomeAge2: d.otherIncomeAge2,
+        income2: { pay: d.pay2, scale: d.scale2 || "average", customGrowth: d.customGrowth2 },
+      },
       fire: {
         leanSpend: d.leanSpend, chubbySpend: d.chubbySpend, fatSpend: d.fatSpend,
         baristaIncome: d.baristaIncome, baristaUntil: d.baristaUntil, coastAge: d.coastAge,
@@ -191,6 +206,20 @@
     }).join("")}</div>`;
   }
   const live = (html) => `<div class="wiz-live" aria-live="polite">${html}</div>`;
+  const n1 = () => (draft.name1 || "").trim() || "You";
+  const n2 = () => (draft.name2 || "").trim() || "your partner";
+  const N2 = () => (draft.name2 || "").trim() || "Your partner";
+  const possOf = (n) => (n === "You" ? "Your" : /^your partner$/i.test(n) ? "Your partner's" : n.endsWith("s") ? `${n}'` : `${n}'s`);
+  const ownerPoss = (o) => (o === "p2" ? possOf(N2()) : o === "joint" ? "Joint" : "Your");
+  function accName(e) {
+    const label = (E.PRESETS[e.type] || E.PRESETS.custom).label;
+    if (!draft.couple || !e.owner || e.owner === "p1") return label;
+    return e.owner === "joint" ? `Joint ${label.charAt(0).toLowerCase()}${label.slice(1)}` : `${possOf(N2())} ${label}`;
+  }
+  function textInput(key, label, opts = {}) {
+    return `<label class="wiz-field"><span class="wiz-label">${esc(label)}${opts.note ? ` <small>${esc(opts.note)}</small>` : ""}</span>
+      <span class="wiz-input"><input type="text" data-k="${key}" data-text="1" value="${esc(draft[key] || "")}" maxlength="20" placeholder="${esc(opts.placeholder || "")}" autocomplete="off"></span></label>`;
+  }
   const countType = (t) => draft.accounts.filter((e) => e.type === t).length;
 
   // ---------- the questions ----------
@@ -214,35 +243,68 @@
       next: "Start",
     });
 
-    // You
+    // You (and your partner)
     list.push({
-      key: "age", sec: "You", title: "How old are you?",
-      body: () => numberInput("currentAge", "Age", { min: 16, max: 90, big: true, suffix: "years old" }),
-      valid: () => (d.currentAge >= 16 && d.currentAge <= 90 ? "" : "Enter an age between 16 and 90."),
+      key: "who", sec: "You", title: "Who's this plan for?",
+      sub: "As a couple, each of you has your own age, pay and pension, and accounts can be yours, theirs or joint.",
+      body: () => choices("couple", [
+        { v: "solo", icon: "user", title: "Just me", on: d.couple === false },
+        { v: "couple", icon: "users", title: "Me and my partner", desc: "One household, two people", on: d.couple === true },
+      ]),
+      autoAdvance: () => true,
+      valid: () => (d.couple === null ? "Pick one." : ""),
+    });
+    if (d.couple) {
+      list.push({
+        key: "names", sec: "You", title: "What are your names?",
+        sub: "Optional: they're just used for labels like \"Sam's pension\".",
+        body: () => `<div class="wiz-row">${textInput("name1", "Your name", { placeholder: "You" })}${textInput("name2", "Your partner's name", { placeholder: "Partner" })}</div>`,
+      });
+    }
+    list.push({
+      key: "age", sec: "You", title: d.couple ? "How old are you both?" : "How old are you?",
+      body: () => d.couple
+        ? `<div class="wiz-row">${numberInput("currentAge", n1() === "You" ? "You" : n1(), { min: 16, max: 90, suffix: "years old" })}${numberInput("age2", N2(), { min: 16, max: 100, suffix: "years old" })}</div>`
+        : numberInput("currentAge", "Age", { min: 16, max: 90, big: true, suffix: "years old" }),
+      valid: () => (!(d.currentAge >= 16 && d.currentAge <= 90) ? "Enter an age between 16 and 90."
+        : d.couple && !(d.age2 >= 16 && d.age2 <= 100) ? `Enter ${possOf(N2()).toLowerCase() === "your partner's" ? "your partner's" : possOf(N2())} age.` : ""),
     });
     list.push({
       key: "horizon", sec: "You", title: "How long should your money last?",
-      sub: "The plan checks your money lasts to this age. Plan long: it's safer to have money left over.",
+      sub: d.couple ? "Until you reach this age (in your age, not your partner's). Plan long: it's safer to have money left over."
+        : "The plan checks your money lasts to this age. Plan long: it's safer to have money left over.",
       body: () => chips("endAge", [85, 90, 95, 100], (v) => `To ${v}`) + numberInput("endAge", "Or type an age", { min: 40, max: 110, suffix: "years old" }),
       valid: () => (d.endAge > d.currentAge + 1 && d.endAge <= 110 ? "" : `Pick an age between ${d.currentAge + 2} and 110.`),
     });
 
     // Income
     list.push({
-      key: "pay", sec: "Income", title: "What's your take-home pay?",
+      key: "pay", sec: "Income", title: d.couple ? "What do you each take home?" : "What's your take-home pay?",
       sub: "After tax, per year. It's used for your savings rate and to grow your savings as your pay rises. Leave it blank if you'd rather not say.",
-      body: () => numberInput("pay", "Per year", { money: true, min: 0, step: 500, big: true, placeholder: "0" }) + live(payLive()),
+      body: () => (d.couple
+        ? `<div class="wiz-row">${numberInput("pay", n1() === "You" ? "You, per year" : `${n1()}, per year`, { money: true, min: 0, step: 500, placeholder: "0" })}${numberInput("pay2", `${N2()}, per year`, { money: true, min: 0, step: 500, placeholder: "0" })}</div>`
+        : numberInput("pay", "Per year", { money: true, min: 0, step: 500, big: true, placeholder: "0" })) + live(payLive()),
       live: payLive,
       valid: () => (blank(d.pay) || +d.pay >= 0 ? "" : "Enter a yearly amount, or leave it blank."),
     });
     list.push({
-      key: "scale", sec: "Income", title: "How do you expect your pay to grow?",
+      key: "scale", sec: "Income", title: d.couple ? "How do you expect your own pay to grow?" : "How do you expect your pay to grow?",
       sub: "Pick the closest. These are rough guides, not forecasts.",
       body: () => choices("scale", Object.entries(E.PAY_SCALES).map(([k, p]) => ({ v: k, icon: SCALE_ICON[k], title: p.label, desc: p.note }))) +
         (d.scale === "custom" ? `<div class="wiz-row narrow">${numberInput("customGrowth", "Rise each year", { step: 0.1, suffix: "%" })}</div>` : ""),
       autoAdvance: (v) => v !== "custom",
       valid: () => (d.scale ? "" : "Pick one."),
     });
+    if (d.couple) {
+      list.push({
+        key: "scale2", sec: "Income", title: `And ${possOf(n2()) === "Your partner's" ? "your partner's" : possOf(n2())} pay?`,
+        sub: "Pick the closest for them.",
+        body: () => choices("scale2", Object.entries(E.PAY_SCALES).map(([k, p]) => ({ v: k, icon: SCALE_ICON[k], title: p.label, desc: p.note }))) +
+          (d.scale2 === "custom" ? `<div class="wiz-row narrow">${numberInput("customGrowth2", "Rise each year", { step: 0.1, suffix: "%" })}</div>` : ""),
+        autoAdvance: (v) => v !== "custom",
+        valid: () => (d.scale2 ? "" : "Pick one."),
+      });
+    }
     list.push({
       key: "follow", sec: "Income", title: "Should your savings rise with your pay?",
       sub: "If your pay goes up 5%, what you put in each month goes up 5% too. It's the easiest way to save more without noticing.",
@@ -267,11 +329,13 @@
       key: "income", sec: "Spending", title: "Will you get any income later on?",
       sub: "Money that arrives without touching your savings, like the State Pension.",
       body: () => choices("income", [
-        { v: "state", icon: "landmark", title: "The State Pension", desc: `About ${cur()}12,000 a year from 67` },
+        { v: "state", icon: "landmark", title: d.couple ? "The State Pension, for both of us" : "The State Pension", desc: `About ${cur()}12,000 a year ${d.couple ? "each, from 67" : "from 67"}` },
         { v: "other", icon: "coins", title: "Something else", desc: "A final-salary pension, rent…" },
         { v: "none", icon: "ban", title: "None, leave it out", desc: "The cautious option" },
       ]) + (d.income === "other" || d.income === "state"
-        ? `<div class="wiz-row">${numberInput("otherIncome", "How much a year", { money: true, min: 0, step: 100, note: "today's money" })}${numberInput("otherIncomeAge", "From age", { min: 18, max: 110 })}</div>` : ""),
+        ? `<div class="wiz-row">${numberInput("otherIncome", d.couple ? `${n1() === "You" ? "Yours" : n1()}: a year` : "How much a year", { money: true, min: 0, step: 100, note: "today's money" })}${numberInput("otherIncomeAge", d.couple ? "From your age" : "From age", { min: 18, max: 110 })}</div>` +
+          (d.couple ? `<div class="wiz-row">${numberInput("otherIncome2", `${N2()}: a year`, { money: true, min: 0, step: 100, note: "today's money" })}${numberInput("otherIncomeAge2", `From ${possOf(n2()) === "Your partner's" ? "their" : possOf(n2())} age`, { min: 18, max: 110 })}</div>` : "")
+        : ""),
       autoAdvance: (v) => v === "none",
       valid: () => (!d.income ? "Pick one." : d.income !== "none" && !(d.otherIncome > 0) ? "Enter how much a year." : ""),
     });
@@ -286,10 +350,19 @@
       }), true),
       valid: () => (d.accounts.length ? "" : "Pick at least one, even if it's just cash savings."),
     });
+    if (d.couple && d.accounts.length) {
+      list.push({
+        key: "whose", sec: "Accounts", title: "Whose are they?",
+        sub: "Tick everyone who has one. ISAs and pensions always belong to one person; savings and investments can be joint.",
+        body: () => whoseBody(),
+        valid: () => (d.accounts.length ? "" : "Every account needs an owner."),
+      });
+    }
     d.accounts.forEach((e, i) => {
       const P = E.PRESETS[e.type] || E.PRESETS.custom;
+      const title = e.orig ? e.name : d.couple ? `${ownerPoss(e.owner || "p1")} ${e.owner === "joint" ? P.label.charAt(0).toLowerCase() + P.label.slice(1) : P.label}` : `Your ${P.label}`;
       list.push({
-        key: "acc-" + e.k, sec: "Accounts", kicker: `Account ${i + 1} of ${d.accounts.length}`, title: `Your ${e.name || P.label}`, icon: TYPE_ICON[e.type],
+        key: "acc-" + e.k, sec: "Accounts", kicker: `Account ${i + 1} of ${d.accounts.length}`, title: e.orig ? `Your ${e.name}`.replace(/^Your (.+'s )/, "$1") : title, icon: TYPE_ICON[e.type],
         sub: TYPE_HINT[e.type] || "",
         body: () => `<div class="wiz-row">${accInput(e, "balance", "In it now", { money: true, step: 100, placeholder: "0" })}${accInput(e, "monthly", "Paid in each month", { money: true, step: 10, placeholder: "0" })}</div>
           <div class="wiz-row narrow">${accInput(e, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>`,
@@ -310,13 +383,15 @@
     if (d.home === "buy") {
       list.push({
         key: "buy-when", sec: "Home", title: "When, and roughly how much?",
-        body: () => `<div class="wiz-row">${numberInput("buyAge", "Buy at age", { min: d.currentAge + 1, max: d.endAge - 1 })}${numberInput("price", "House price", { money: true, min: 0, step: 5000, note: "today's money" })}</div>
+        body: () => `<div class="wiz-row">${numberInput("buyAge", d.couple ? "Buy at your age" : "Buy at age", { min: d.currentAge + 1, max: d.endAge - 1 })}${numberInput("price", "House price", { money: true, min: 0, step: 5000, note: "today's money" })}</div>
           ${chips("price", [150000, 200000, 250000, 300000, 400000], (v) => `${cur()}${v / 1000}k`)}`,
         valid: () => (d.buyAge > d.currentAge && d.buyAge < d.endAge ? (d.price > 0 ? "" : "Enter a house price.") : `Pick an age between ${d.currentAge + 1} and ${d.endAge - 1}.`),
       });
       const usable = d.accounts.filter((e) => {
         const P = E.PRESETS[e.type] || E.PRESETS.custom;
-        const access = e.orig ? num(e.orig.accessAge) : P.accessAge;
+        const off = d.couple && e.owner === "p2" ? (num(d.age2) ?? d.currentAge) - d.currentAge : 0;
+        const access0 = e.orig ? num(e.orig.accessAge) : P.accessAge;
+        const access = access0 === null || access0 === undefined ? access0 : access0 - off;
         const penalty = e.orig ? +e.orig.earlyPenalty : P.earlyPenalty;
         const spendable = e.orig ? e.orig.includeInDrawdown !== false : P.includeInDrawdown !== false;
         return spendable && !(access && access > d.buyAge && !(penalty > 0));
@@ -325,7 +400,7 @@
         key: "buy-deposit", sec: "Home", title: "What will pay the deposit?",
         sub: "Tick the accounts you'll empty when you buy. A Lifetime ISA is made for this.",
         body: () => (usable.length
-          ? choices("depositFrom", usable.map((e) => ({ v: e.k, icon: TYPE_ICON[e.type], title: e.name || E.PRESETS[e.type].label })), true)
+          ? choices("depositFrom", usable.map((e) => ({ v: e.k, icon: TYPE_ICON[e.type], title: e.orig ? e.name : accName(e) })), true)
           : `<p class="wiz-sub">None of your accounts can be used by then, so the deposit comes from cash.</p>`) +
           numberInput("extraDeposit", "Plus cash from elsewhere", { money: true, min: 0, step: 500, note: "today's money" }) + live(depositLive()),
         live: depositLive,
@@ -383,10 +458,44 @@
     return list;
   }
 
+  // "Whose are they?": a row per account type with a toggle per person (and Joint where allowed)
+  function whoseBody() {
+    const d = draft;
+    const types = TYPES.filter((t) => countType(t) > 0);
+    const owners = (t) => [["p1", n1() === "You" ? "You" : n1()], ["p2", N2() === "Your partner" ? "Partner" : N2()]].concat(JOINTABLE.has(t) ? [["joint", "Joint"]] : []);
+    return `<div class="wiz-whose" role="grid">${types.map((t) => `
+      <div class="ww-row" role="row"><span class="ww-type">${ico(TYPE_ICON[t])}<b>${esc(E.PRESETS[t].label)}</b></span>
+        <span class="ww-btns">${owners(t).map(([o, label]) => {
+          const on = d.accounts.some((e) => e.type === t && (e.owner || "p1") === o);
+          return `<button type="button" class="ww-btn" data-own-type="${t}" data-own="${o}" aria-pressed="${on}">${esc(label)}</button>`;
+        }).join("")}</span></div>`).join("")}</div>`;
+  }
+  function toggleOwner(btn) {
+    const t = btn.dataset.ownType, o = btn.dataset.own;
+    const have = draft.accounts.filter((e) => e.type === t && (e.owner || "p1") === o);
+    if (have.length) {
+      // keep at least one owner per type: removing the last one is done on the previous page
+      if (draft.accounts.filter((e) => e.type === t).length === have.length) {
+        fail("Every account needs an owner. Untick the type on the previous page to remove it.");
+        return;
+      }
+      const gone = new Set(have.map((e) => e.k));
+      draft.accounts = draft.accounts.filter((e) => !gone.has(e.k));
+      draft.depositFrom = draft.depositFrom.filter((k) => !gone.has(k));
+    } else {
+      draft.accounts.push({ k: "n" + keyN++, type: t, owner: o, name: "", balance: "", monthly: "", growth: "" });
+      draft.accounts.sort((a, b) => (a.orig && b.orig ? 0 : a.orig ? -1 : b.orig ? 1 : TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || ["p1", "p2", "joint"].indexOf(a.owner) - ["p1", "p2", "joint"].indexOf(b.owner)));
+    }
+    btn.setAttribute("aria-pressed", String(!have.length));
+    errorMsg = "";
+    dlg.querySelector(".wiz-err").textContent = "";
+    paintTimeline(steps());
+  }
+
   // ---------- live hints ----------
   function payLive() {
-    const p = num(draft.pay);
-    return p > 0 ? `That's about <b>${esc(fmt(p / 12))}</b> a month.` : "";
+    const p = (num(draft.pay) || 0) + (draft.couple ? num(draft.pay2) || 0 : 0);
+    return p > 0 ? `That's about <b>${esc(fmt(p / 12))}</b> a month${draft.couple ? " together" : ""}.` : "";
   }
   function spendLive() {
     const d = draft;
@@ -591,7 +700,7 @@
 
   function onInput(ev) {
     const el = ev.target;
-    if (el.dataset.k) draft[el.dataset.k] = el.value === "" ? "" : +el.value;
+    if (el.dataset.k) draft[el.dataset.k] = el.dataset.text ? el.value : el.value === "" ? "" : +el.value;
     if (el.dataset.acc) {
       const e = draft.accounts.find((x) => x.k === el.dataset.acc);
       if (e) e[el.dataset.f] = el.value === "" ? "" : +el.value;
@@ -612,7 +721,7 @@
           draft.accounts = draft.accounts.filter((e) => e.type !== v);
           draft.depositFrom = draft.depositFrom.filter((k) => !gone.has(k));
         } else {
-          draft.accounts.push({ k: "n" + keyN++, type: v, name: E.PRESETS[v].label, balance: "", monthly: "", growth: "" });
+          draft.accounts.push({ k: "n" + keyN++, type: v, owner: draft.couple && JOINTABLE.has(v) ? "joint" : "p1", name: "", balance: "", monthly: "", growth: "" });
           draft.accounts.sort((a, b) => (a.orig && b.orig ? 0 : a.orig ? -1 : b.orig ? 1 : TYPES.indexOf(a.type) - TYPES.indexOf(b.type)));
         }
         btn.setAttribute("aria-pressed", String(n === 0));
@@ -629,8 +738,9 @@
       return;
     }
     if (key === "followPay") draft.followPay = v === "yes";
-    else draft[key] = v;
-    if (key === "income" && v === "state") { draft.otherIncome = 12000; draft.otherIncomeAge = 67; }
+    else if (key !== "couple") draft[key] = v;
+    if (key === "income" && v === "state") { draft.otherIncome = 12000; draft.otherIncomeAge = 67; draft.otherIncome2 = 12000; draft.otherIncomeAge2 = 67; }
+    if (key === "couple") draft.couple = v === "couple";
     if (key === "income" && v === "other" && draft.otherIncome === 12000) draft.otherIncome = "";
     const { step } = current();
     if (advance && step.autoAdvance && step.autoAdvance(v)) {
@@ -662,6 +772,8 @@
     if (choice) return pick(choice);
     const chip = ev.target.closest("[data-chip]");
     if (chip) return chooseChip(chip, false);
+    const own = ev.target.closest("[data-own]");
+    if (own) return toggleOwner(own);
     if (ev.target.closest("[data-load-plan]")) { draft = draftFromState(); at = 1; maxReached = 999; render(1); return; }
     if (ev.target.closest("[data-new-plan]")) { draft = freshDraft(); at = 1; maxReached = 1; render(1); return; }
   }
@@ -687,7 +799,7 @@
     // Enter moves on: from a box, a chip, a tick-several card, or an answer that's already picked
     const onMulti = t.closest('.wiz-choice[data-multi="1"]');
     const onPicked = t.closest('.wiz-choice[aria-checked="true"]');
-    if (ev.key === "Enter" && !ev.shiftKey && (onMulti || onPicked || t.closest(".wiz-chip") || !t.closest("button"))) {
+    if (ev.key === "Enter" && !ev.shiftKey && (onMulti || onPicked || t.closest(".wiz-chip") || t.closest(".ww-btn") || !t.closest("button"))) {
       ev.preventDefault();
       go(+1);
       return;
@@ -696,6 +808,23 @@
     if (arrow) {
       const choice = t.closest(".wiz-choice");
       if (choice) return arrowChoices(ev, choice);
+      const ownBtn = t.closest(".ww-btn");
+      if (ownBtn) {
+        ev.preventDefault();
+        const rows = [...dlg.querySelectorAll(".ww-row")];
+        const row = ownBtn.closest(".ww-row");
+        const btns = [...row.querySelectorAll(".ww-btn")];
+        const col = btns.indexOf(ownBtn);
+        let next = null;
+        if (ev.key === "ArrowRight") next = btns[col + 1];
+        else if (ev.key === "ArrowLeft") next = btns[col - 1];
+        else {
+          const r2 = rows[rows.indexOf(row) + (ev.key === "ArrowDown" ? 1 : -1)];
+          if (r2) { const b2 = [...r2.querySelectorAll(".ww-btn")]; next = b2[Math.min(col, b2.length - 1)]; }
+        }
+        if (next) next.focus();
+        return;
+      }
       const chip = t.closest(".wiz-chip");
       if (chip && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
         const all = [...chip.parentElement.children];
@@ -753,6 +882,7 @@
     const accounts = rawAccounts(draft);
     const settings = settingsFrom(draft);
     const ui = { fireGoal: draft.goal || "fire", fireShow: [draft.goal || "fire"] };
+    if (draft.couple) ui.chartBy = "people"; // a couple's plan reads best split by person
     api().commitPlan(accounts, settings, ui, draft.edit);
     draft = null;
     at = 0;

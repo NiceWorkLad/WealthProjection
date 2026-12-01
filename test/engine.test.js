@@ -254,3 +254,53 @@ test("pay is recorded each working year and stops at retirement", () => {
   close(r.rows[2].pay, 24000);
   assert.equal(r.rows[3].pay, 0);
 });
+
+// ---- couples ----
+const couple = (extra = {}) => ({ ...base, endAge: 70, couple: { enabled: true, age2: 27, ...extra } }); // partner 3 years younger
+
+test("a partner's locked account opens at the partner's age", () => {
+  const accounts = [{ balance: 100000, growth: 0, accessAge: 57, owner: "p2" }];
+  const r = E.simulate(accounts, couple(), null);
+  assert.equal(r.rows[27].accessible, 0);       // you 57, partner 54
+  close(r.rows[30].accessible, 100000);         // you 60, partner 57
+  const mine = E.simulate([{ ...accounts[0], owner: "p1" }], couple(), null);
+  close(mine.rows[27].accessible, 100000);
+});
+
+test("joint accounts use your age; ages are ignored when not a couple", () => {
+  const acc = [{ balance: 1000, growth: 0, accessAge: 57, owner: "joint" }];
+  close(E.simulate(acc, couple(), null).rows[27].accessible, 1000);
+  close(E.simulate([{ ...acc[0], owner: "p2" }], { ...base, endAge: 70 }, null).rows[27].accessible, 1000);
+});
+
+test("a partner's contributions stop at the partner's stop age", () => {
+  const r = E.simulate([{ monthly: 100, growth: 0, stopAge: 29, owner: "p2" }], couple(), null);
+  close(r.rows[2].total, 2400);  // partner turns 29 when you turn 32
+  close(r.rows[5].total, 2400);
+});
+
+test("partner's State Pension starts at the partner's age", () => {
+  const set = couple({ otherIncome2: 6000, otherIncomeAge2: 30 }); // partner 30 = you 33
+  const r = E.simulate([{ balance: 100000, growth: 0 }], { ...set, annualSpend: 12000 }, 30);
+  close(r.rows[3].withdrawals, 12000);
+  close(r.rows[4].withdrawals, 6000);
+});
+
+test("partner's pay and pay growth drive their own contributions", () => {
+  const set = { ...couple({ income2: { pay: 20000, scale: "custom", customGrowth: 10 } }), income: { pay: 30000, scale: "custom", customGrowth: 0, followPay: true } };
+  const r = E.simulate([{ monthly: 100, growth: 0, owner: "p2" }, { monthly: 100, growth: 0, owner: "p1" }], set, 32);
+  close(r.rows[2].balances[0] - r.rows[1].balances[0], 1320);
+  close(r.rows[2].balances[1] - r.rows[1].balances[1], 1200);
+  close(r.rows[1].pay, 50000);
+  close(r.rows[2].pay2, 22000);
+  assert.equal(r.rows[3].pay, 0);
+  assert.equal(r.rows[1].partnerAge, 28);
+});
+
+test("a partner's LISA cashes out for a house at the partner's age", () => {
+  const home = { enabled: true, buyAge: 32, price: 100000, growth: 0, rate: 0, termYears: 10 };
+  const r = E.simulate([{ balance: 10000, growth: 0, owner: "p2", cashOutAge: 29, cashOutToHome: true, accessAge: 60, earlyPenalty: 25 }],
+    { ...couple(), home }, null);
+  close(r.home.deposit, 10000);
+  close(r.home.boughtAge, 32, 0.01);
+});

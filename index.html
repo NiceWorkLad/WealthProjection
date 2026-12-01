@@ -48,7 +48,34 @@
       </section>
 
       <section class="panel">
-        <h2><svg data-icon="user"></svg>You</h2>
+        <div class="panel-head">
+          <h2><svg data-icon="user"></svg><span id="youTitle">You</span></h2>
+          <div class="seg" role="group" aria-label="Planning for" data-couple-seg>
+            <button type="button" data-v="solo" aria-pressed="true">Just me</button>
+            <button type="button" data-v="couple" aria-pressed="false">As a couple</button>
+          </div>
+        </div>
+        <div class="couple-fields" id="coupleFields" hidden>
+          <div class="grid4">
+            <label class="field">Your name <small>optional</small>
+              <input type="text" data-couple="name1" maxlength="20" placeholder="You" autocomplete="given-name">
+            </label>
+            <label class="field">Partner's name
+              <input type="text" data-couple="name2" maxlength="20" placeholder="Partner" autocomplete="off">
+            </label>
+            <label class="field"><span data-name2s>Partner's</span>&nbsp;age
+              <input type="number" data-couple="age2" min="16" max="100" step="1">
+            </label>
+            <div></div>
+            <label class="field span2"><span data-name2s>Partner's</span>&nbsp;State Pension / yr <small>or other income</small>
+              <span class="money"><span class="cur"></span><input type="number" data-couple="otherIncome2" min="0" step="100"></span>
+            </label>
+            <label class="field span2">…from <span data-name2s>partner's</span>&nbsp;age
+              <input type="number" data-couple="otherIncomeAge2" min="0" max="110" step="1">
+            </label>
+          </div>
+          <p class="hint" style="margin:10px 0 0">Spending, the home and when you stop working are for the household. Ages for stopping work and buying are <b data-name1s>your</b> ages; each account's own ages are its owner's.</p>
+        </div>
         <div class="grid4">
           <label class="field">Current age
             <input type="number" data-setting="currentAge" min="16" max="90" step="1">
@@ -72,7 +99,7 @@
           <label class="field span2">Safe withdrawal rate %
             <input type="number" data-setting="swr" min="0.5" max="10" step="0.1">
           </label>
-          <label class="field span2">Other income / yr <small>e.g. State Pension</small>
+          <label class="field span2"><span data-mine>Other income</span> / yr <small>e.g. State Pension</small>
             <span class="money"><span class="cur"></span><input type="number" data-setting="otherIncome" min="0" step="100"></span>
           </label>
           <label class="field span2">…starting at age
@@ -105,6 +132,21 @@
           </label>
         </div>
         <p class="hint" id="scaleNote" style="margin-top:10px"></p>
+        <div class="partner-income" id="partnerIncome" hidden>
+          <h3 class="cap"><span data-name2s>Partner's</span>&nbsp;income</h3>
+          <div class="grid4">
+            <label class="field span2">Take-home pay / yr
+              <span class="money"><span class="cur"></span><input type="number" data-couple-inc="pay" min="0" step="500" placeholder="0"></span>
+            </label>
+            <label class="field span2">How their pay grows
+              <select data-couple-inc="scale" id="scaleSelect2"></select>
+            </label>
+            <label class="field" id="customGrowthField2">Rise % / yr
+              <input type="number" data-couple-inc="customGrowth" step="0.1">
+            </label>
+          </div>
+          <p class="hint" id="scaleNote2" style="margin-top:10px"></p>
+        </div>
         <div class="income-sum" id="incomeSum"></div>
       </section>
 
@@ -217,6 +259,7 @@
           <div class="seg" role="group" aria-label="Chart by" id="byToggle">
             <button type="button" data-by="accounts" aria-pressed="true">Accounts</button>
             <button type="button" data-by="groups" aria-pressed="false">Groups</button>
+            <button type="button" data-by="people" aria-pressed="false">People</button>
           </div>
           <div class="seg" role="group" aria-label="View">
             <button type="button" data-view="chart" aria-pressed="true">Chart</button>
@@ -269,11 +312,13 @@
         <input class="acc-name" data-field="name" aria-label="Account name">
         <select class="acc-type" data-field="type" aria-label="Account type"></select>
         <select class="acc-group" data-field="groupId" aria-label="Group"></select>
+        <select class="acc-owner" data-field="owner" aria-label="Whose account"></select>
         <div class="acc-tools">
           <button type="button" class="icon danger" data-act="remove" aria-label="Remove account"><svg data-icon="x"></svg></button>
         </div>
       </div>
       <div class="acc-body">
+        <p class="owner-note hint" hidden></p>
 
       <div class="grid4">
         <label class="field">Balance

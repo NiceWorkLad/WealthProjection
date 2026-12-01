@@ -118,6 +118,19 @@ The dots along the top are the questions: click one, drag along the line, or foc
 to jump back and forth. Keyboard: Enter continues, A, B, C pick, arrow keys move between answers
 (and flick through questions when nothing is selected).
 
+## Couples
+
+Switch **You** to **As a couple** (or answer "Me and my partner" in the walkthrough) to plan for two:
+
+- Names (optional), your partner's age, their own State Pension or other income, and their own
+  take-home pay and pay growth.
+- Every account has an owner: you, your partner, or **joint** (savings and investments; ISAs and
+  pensions are always one person's). An account's ages (stop paying in, accessible from, cash out)
+  are its owner's ages, so your partner's pension opens at *their* 57 and their LISA pays the
+  deposit at *their* age when you buy.
+- Spending, the home and when you stop working are for the household, in your ages. The chart shows
+  both ages along the bottom, the hover and table show both, and **People** splits the chart by person.
+
 ## Income
 
 Take-home pay and how it grows (rough guides: average ~3%, steady 2.5%, trades 4% while qualifying,

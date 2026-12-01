@@ -47,14 +47,14 @@
   function render(svg, tooltip, o) {
     const {
       rows, series, debt, basis, targets = [], markers = [], ranOutAge, fmt, fmtShort,
-      tooltipExtra, totalLabel = "Total", yearOf, invested,
+      tooltipExtra, totalLabel = "Total", yearOf, invested, partner,
     } = o;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
     const W = svg.clientWidth, H = svg.clientHeight;
     if (!W || !H || rows.length < 2) return;
     const big = W > 900;
-    const M = { top: 16, right: big ? 96 : 76, bottom: 30, left: big ? 70 : 58 };
+    const M = { top: 16, right: big ? 96 : 76, bottom: partner ? 44 : 30, left: big ? 70 : 58 };
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const pw = W - M.left - M.right, ph = H - M.top - M.bottom;
 
@@ -97,12 +97,22 @@
     }
     const span = a1 - a0;
     const step = [1, 2, 5, 10, 20].find((s) => (s / span) * pw >= Math.min(pw / (big ? 14 : 8), 44)) || 20;
+    const axisY = partner ? H - 23 : H - 9;
     for (let age = Math.ceil(a0 / step) * step; age <= a1; age += step) {
-      const t = el("text", { x: x(age), y: H - 9, "text-anchor": "middle" }, g);
+      const t = el("text", { x: x(age), y: axisY, "text-anchor": "middle" }, g);
       t.textContent = age;
+      if (partner) {
+        const t2 = el("text", { x: x(age), y: H - 8, "text-anchor": "middle", class: "partner-age" }, g);
+        t2.textContent = age + partner.gap;
+      }
     }
-    const xl = el("text", { x: W - M.right + 8, y: H - 9, "text-anchor": "start" }, g);
-    xl.textContent = "age";
+    // whose ages these are, in the left margin under the money axis
+    const xl = el("text", { x: M.left - 14, y: axisY, "text-anchor": "end" }, g);
+    xl.textContent = partner ? partner.name1 : "age";
+    if (partner) {
+      const xl2 = el("text", { x: M.left - 14, y: H - 8, "text-anchor": "end", class: "partner-age" }, g);
+      xl2.textContent = partner.name;
+    }
 
     if (ranOutAge !== null && ranOutAge !== undefined) {
       el("rect", { x: x(ranOutAge), y: M.top, width: Math.max(0, x(a1) - x(ranOutAge)), height: ph, class: "runout" }, svg);
@@ -215,7 +225,7 @@
       const prev = i > 0 ? cum[i - 1][series.length] : null;
       const status = r.shortfall > 0 ? ["short", "Running short"] : r.retired ? ["ret", "Retired"] : ["work", "Working"];
       const parts = [];
-      parts.push(`<div class="t-top"><div><div class="t-age">Age ${Math.round(r.age)}</div>` +
+      parts.push(`<div class="t-top"><div><div class="t-age">${partner && partner.name1 !== "You" ? esc(partner.name1) + " " : "Age "}${Math.round(r.age)}${partner ? ` <span class="t-age2">· ${esc(partner.name)} ${Math.round(r.age + partner.gap)}</span>` : ""}</div>` +
         `${yearOf ? `<div class="t-year">${yearOf(r.age)}${i === 0 ? " · now" : ""}</div>` : ""}</div>` +
         `<span class="t-chip ${status[0]}">${status[1]}</span></div>`);
       parts.push(`<div class="t-rows">`);

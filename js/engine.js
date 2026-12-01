@@ -80,6 +80,9 @@
       accessAge: optNum(a.accessAge),
       includeInDrawdown: a.includeInDrawdown !== false,
       cashOutAge: optNum(a.cashOutAge),
+      // whose account: "p1" (you), "p2" (partner) or "joint". Its ages (stop paying in,
+      // accessible from, cash out) are the owner's ages; joint accounts use yours.
+      owner: a.owner === "p2" || a.owner === "joint" ? a.owner : "p1",
       cashOutAmount: optNum(a.cashOutAmount), // today's money; null = everything
       cashOutToHome: a.cashOutToHome === true,
       earlyPenalty: Math.max(0, num(a.earlyPenalty)), // % lost cashing out before accessAge (not for a home)
@@ -120,6 +123,22 @@
         .filter((x) => x.amount > 0),
       home: normaliseHome(s.home),
       income: normaliseIncome(s.income, num(s.inflation, 2.5)),
+      couple: normaliseCouple(s, currentAge),
+    };
+  }
+
+  /** A partner: their age gap to you, their pay and their own later income (e.g. State Pension). */
+  function normaliseCouple(s, currentAge) {
+    const c = s.couple || {};
+    if (!c.enabled) return { enabled: false, ageGap: 0, income: null, otherIncome: 0, otherIncomeAge: null };
+    const age2 = optNum(c.age2);
+    const inc = normaliseIncome({ ...(c.income2 || {}), followPay: (s.income || {}).followPay === true }, num(s.inflation, 2.5));
+    return {
+      enabled: true,
+      ageGap: age2 === null ? 0 : Math.round(age2) - currentAge, // partner's age = yours + ageGap
+      income: inc,
+      otherIncome: Math.max(0, num(c.otherIncome2)),
+      otherIncomeAge: optNum(c.otherIncomeAge2), // in the partner's age
     };
   }
 
@@ -179,6 +198,9 @@
     const monthlyInflation = Math.pow(1 + s.inflation / 100, 1 / 12);
 
     const bal = accounts.map((a) => a.balance);
+    // partner's accounts run on the partner's age
+    const off = accounts.map((a) => (s.couple.enabled && a.owner === "p2" ? s.couple.ageGap : 0));
+    const incomeOf = (i) => (s.couple.enabled && accounts[i].owner === "p2" ? s.couple.income : s.income);
     const closed = accounts.map(() => false);
     const cashedOut = accounts.map(() => false);
     const accountTotals = accounts.map(() => ({ contributions: 0, bonuses: 0, cashOut: 0, penalty: 0, withdrawals: 0 }));
@@ -211,7 +233,7 @@
     function freshYear() {
       return {
         contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
-        mortgagePaid: 0, cashOut: 0, pay: 0, bonusUsed: accounts.map(() => 0),
+        mortgagePaid: 0, cashOut: 0, pay: 0, pay1: 0, pay2: 0, bonusUsed: accounts.map(() => 0),
       };
     }
 
@@ -219,7 +241,7 @@
       const age = s.currentAge + m / 12;
       const balances = bal.slice();
       const total = balances.reduce((x, y) => x + y, 0);
-      const accessible = balances.reduce((sum, b, i) => sum + (isAccessible(accounts[i], age) ? b : 0), 0);
+      const accessible = balances.reduce((sum, b, i) => sum + (isAccessible(accounts[i], age + off[i]) ? b : 0), 0);
       const homeValue = home.owned ? home.value : 0;
       const mortgage = home.owned ? home.loan : 0;
       const equity = homeValue - mortgage;
@@ -229,7 +251,8 @@
         retired: retireAge !== null && age >= retireAge,
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
         otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
-        cashOut: yr.cashOut, pay: yr.pay,
+        cashOut: yr.cashOut, pay: yr.pay, pay1: yr.pay1, pay2: yr.pay2,
+        partnerAge: s.couple.enabled ? age + s.couple.ageGap : null,
       };
     }
 
@@ -259,7 +282,7 @@
       // 2. cash-outs (once, at the chosen age)
       for (let i = 0; i < accounts.length; i++) {
         const a = accounts[i];
-        if (cashedOut[i] || a.cashOutAge === null || age < a.cashOutAge) continue;
+        if (cashedOut[i] || a.cashOutAge === null || age + off[i] < a.cashOutAge) continue;
         cashedOut[i] = true;
         const all = a.cashOutAmount === null;
         const amount = all ? bal[i] : Math.min(bal[i], a.cashOutAmount * inflationIndex);
@@ -267,7 +290,7 @@
         if (all) closed[i] = true;
         let net = amount;
         const forHome = a.cashOutToHome && H;
-        if (!forHome && a.earlyPenalty > 0 && !isAccessible(a, age)) {
+        if (!forHome && a.earlyPenalty > 0 && !isAccessible(a, age + off[i])) {
           const pen = amount * (a.earlyPenalty / 100);
           net -= pen;
           accountTotals[i].penalty += pen;
@@ -301,15 +324,22 @@
       }
 
       // pay while working (part-time / Barista income is handled with spending)
-      if (!retired && s.income.pay > 0) yr.pay += (s.income.pay / 12) * payFactor(s.income, yearIdx);
+      if (!retired && s.income.pay > 0) {
+        const p = (s.income.pay / 12) * payFactor(s.income, yearIdx);
+        yr.pay += p; yr.pay1 += p;
+      }
+      if (!retired && s.couple.enabled && s.couple.income.pay > 0) {
+        const p = (s.couple.income.pay / 12) * payFactor(s.couple.income, yearIdx);
+        yr.pay += p; yr.pay2 += p;
+      }
 
       // 4. contributions (+ bonus) while working
       if (!retired && !(stopContribAge !== null && age >= stopContribAge)) {
         for (let i = 0; i < accounts.length; i++) {
           const a = accounts[i];
           if (closed[i] || a.monthly <= 0) continue;
-          if (a.stopAge !== null && age >= a.stopAge) continue;
-          const c = a.monthly * (s.income.followPay ? payFactor(s.income, yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
+          if (a.stopAge !== null && age + off[i] >= a.stopAge) continue;
+          const c = a.monthly * (s.income.followPay ? payFactor(incomeOf(i), yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
           let eligible = c;
           if (a.bonusCap !== null) {
             eligible = Math.max(0, Math.min(c, a.bonusCap - yr.bonusUsed[i]));
@@ -347,6 +377,12 @@
           yr.otherIncome += Math.min(inc, need);
           need = Math.max(0, need - inc);
         }
+        // the partner's own later income (State Pension etc.), from the partner's age
+        if (s.couple.enabled && s.couple.otherIncome > 0 && s.couple.otherIncomeAge !== null && age + s.couple.ageGap >= s.couple.otherIncomeAge) {
+          const inc = (s.couple.otherIncome / 12) * inflationIndex;
+          yr.otherIncome += Math.min(inc, need);
+          need = Math.max(0, need - inc);
+        }
         for (const x of s.extraIncome) {
           if ((x.from === null || age >= x.from) && (x.to === null || age < x.to)) {
             const inc = (x.amount / 12) * inflationIndex;
@@ -357,7 +393,7 @@
         need += mortgageDue;
         for (let i = 0; i < accounts.length && need > 0; i++) {
           const a = accounts[i];
-          if (!a.includeInDrawdown || !isAccessible(a, age) || bal[i] <= 0) continue;
+          if (!a.includeInDrawdown || !isAccessible(a, age + off[i]) || bal[i] <= 0) continue;
           const take = Math.min(bal[i], need);
           bal[i] -= take;
           need -= take;

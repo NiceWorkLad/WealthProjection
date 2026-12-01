@@ -89,6 +89,8 @@ only, never your home.
 ## Chart
 
 - **Full screen** button (Esc to leave).
+- Arrow keys work across the app: ← → on switches, ↑ ↓ between Overview rows (Alt+↑ ↓ moves an
+  account), ↑ ↓ through tick-box lists.
 - Hover (or focus the chart and use ← →, Shift for 5 years, Home / End) for a breakdown of that year:
   calendar year, working or retired, each account's value and share, the change on the year before,
   progress towards your FIRE target, which other targets you've passed, and withdrawals or shortfalls.
@@ -96,13 +98,32 @@ only, never your home.
 
 ## Walkthrough
 
-**Walk me through** (in the toolbar, the demo band and the empty page) opens a full-screen,
-one-question-per-page guide, like a short quiz: your age and how long the plan should last, what you'll
-spend, other income such as the State Pension, which accounts you have, then a page for each one,
-your home (buying: when, price, what pays the deposit, the mortgage; owned: value, mortgage left,
-monthly payment) and when you'd like to stop working. Answers are lettered, so A, B, C pick them and
-Enter moves on. The last page shows your result, and **See my plan** turns it into a normal plan you can
-fine-tune. Close it any time: it picks up where you left off.
+**Walk me through** opens a full-screen, one-question-per-page guide, like a short quiz:
+
+1. **You**: age, and how long the money should last
+2. **Income**: take-home pay, how your pay grows (career presets such as *Tech & software* or
+   *Steady / public sector*, or your own rate), and whether your savings rise with it
+3. **Spending**: what you'll spend once you stop, and other income later (State Pension…)
+4. **Accounts**: which ones you have, then a page for each
+5. **Home**: buying (when, price, what pays the deposit, the mortgage) or owned (value, what's left, payment)
+6. **Goal**: Lean, FIRE, Chubby, Fat, Barista or Coast, with the details each needs
+7. **Stop working**: as early as possible, at an age, or not sure yet
+
+Finishing opens the **full-screen chart** with your goal summarised across the top.
+**Change my answers** (there, or "Go through your plan instead" on the first page) loads your
+current plan into the walkthrough to edit; anything it doesn't ask about (fees, groups, colours,
+names) is kept.
+
+The dots along the top are the questions: click one, drag along the line, or focus it and use ← →
+to jump back and forth. Keyboard: Enter continues, A, B, C pick, arrow keys move between answers
+(and flick through questions when nothing is selected).
+
+## Income
+
+Take-home pay and how it grows (rough guides: average ~3%, steady 2.5%, trades 4% while qualifying,
+tech 7% for 8 years, professional 6% for 12 years, then 3%; or no real rises, or your own rate).
+With **Savings rise with my pay**, every account's monthly payment grows in step with your pay. The
+panel shows your savings rate and what's left each month after saving (and any mortgage).
 
 ## Demo and clearing
 

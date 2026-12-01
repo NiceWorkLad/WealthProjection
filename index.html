@@ -88,6 +88,26 @@
         </fieldset>
       </section>
 
+      <section class="panel" id="incomePanel">
+        <h2><svg data-icon="briefcase"></svg>Income</h2>
+        <div class="grid4">
+          <label class="field span2">Take-home pay / yr <small>after tax, today</small>
+            <span class="money"><span class="cur"></span><input type="number" data-income="pay" min="0" step="500" placeholder="0"></span>
+          </label>
+          <label class="field span2">How your pay grows
+            <select data-income="scale" id="scaleSelect"></select>
+          </label>
+          <label class="field" id="customGrowthField">Rise % / yr
+            <input type="number" data-income="customGrowth" step="0.1">
+          </label>
+          <label class="field check span2" style="grid-column: span 2">
+            <input type="checkbox" data-income="followPay"> Savings rise with my pay
+          </label>
+        </div>
+        <p class="hint" id="scaleNote" style="margin-top:10px"></p>
+        <div class="income-sum" id="incomeSum"></div>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h2><svg data-icon="wallet"></svg>Account details</h2>
@@ -204,6 +224,7 @@
           </div>
           <button type="button" class="btn sm" id="fullBtn" aria-pressed="false"><svg data-icon="maximize-2"></svg><span>Full screen</span></button>
         </div>
+        <div class="full-sum" id="fullSum"></div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
           <div class="home-toggles" id="showHomeWrap" role="group" aria-label="Home on the chart">

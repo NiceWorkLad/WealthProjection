@@ -79,10 +79,11 @@
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
         fire: { ...E.FIRE_DEFAULTS },
+        income: { pay: 30000, scale: "average", customGrowth: 3, followPay: true },
       },
       accounts: G.ordered(accounts, groups),
       groups,
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"] },
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"], fireGoal: "fire" },
       demo: true,
     };
   }
@@ -97,10 +98,11 @@
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS },
         fire: { ...E.FIRE_DEFAULTS },
+        income: { pay: "", scale: "average", customGrowth: 3, followPay: true },
       },
       accounts: [],
       groups: [],
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"] },
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"], fireGoal: "fire" },
       demo: false,
     };
   }
@@ -131,6 +133,12 @@
     settings.home.enabled = !!(savedHome && savedHome.enabled);
     const savedFire = obj.settings && obj.settings.fire;
     settings.fire = { ...E.FIRE_DEFAULTS, ...(savedFire && typeof savedFire === "object" ? savedFire : {}) };
+    const savedInc = obj.settings && obj.settings.income;
+    // plans saved before income existed keep each account's own payment rises
+    settings.income = savedInc && typeof savedInc === "object"
+      ? { pay: "", scale: "average", customGrowth: 3, followPay: false, ...savedInc }
+      : { pay: "", scale: "average", customGrowth: 3, followPay: false };
+    if (!E.PAY_SCALES[settings.income.scale]) settings.income.scale = "average";
 
     // groups (files from before grouping have none)
     const seenIds = new Set();
@@ -159,6 +167,8 @@
     delete ui.showHome;
     const fireKeys = E.FIRE_TYPES.map((t) => t.key);
     ui.fireShow = Array.isArray(ui.fireShow) ? ui.fireShow.filter((k) => fireKeys.includes(k)) : ["fire"];
+    if (!fireKeys.includes(ui.fireGoal)) ui.fireGoal = "fire";
+    if (!ui.fireShow.includes(ui.fireGoal)) ui.fireShow.unshift(ui.fireGoal);
     return { settings, accounts: G.ordered(accounts, groups), groups, ui, demo: obj.demo === true };
   }
 
@@ -239,6 +249,20 @@
         update();
       });
     });
+    const scaleSel = $("#scaleSelect");
+    scaleSel.innerHTML = Object.entries(E.PAY_SCALES).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+    document.querySelectorAll("[data-income]").forEach((inp) => {
+      const k = inp.dataset.income;
+      inp.addEventListener(inp.type === "checkbox" || inp.tagName === "SELECT" ? "change" : "input", () => {
+        edited();
+        const inc = state.settings.income;
+        if (inp.type === "checkbox") inc[k] = inp.checked;
+        else if (inp.tagName === "SELECT") inc[k] = inp.value;
+        else inc[k] = inp.value === "" ? "" : parseFloat(inp.value);
+        paintIncomeMode();
+        update();
+      });
+    });
     $("#showEquity").addEventListener("change", (ev) => { state.ui.showEquity = ev.target.checked; update(); });
     $("#showDebt").addEventListener("change", (ev) => { state.ui.showDebt = ev.target.checked; update(); });
   }
@@ -248,6 +272,18 @@
   function paintCurrency() {
     document.querySelectorAll(".cur").forEach((c) => { c.textContent = cur(); });
   }
+  function paintIncomeMode() {
+    const inc = state.settings.income;
+    $("#customGrowthField").hidden = inc.scale !== "custom";
+    const P = E.PAY_SCALES[inc.scale] || E.PAY_SCALES.average;
+    $("#scaleNote").textContent = inc.scale === "flat" ? `${P.note} (${state.settings.inflation}% a year). A rough guide, not a forecast.` : `${P.note}. A rough guide, not a forecast.`;
+    // with savings following pay, each account's own "raise payments" box is ignored
+    document.querySelectorAll('.account [data-field="contribGrowth"]').forEach((el) => {
+      el.disabled = !!inc.followPay;
+      el.title = inc.followPay ? "Following your pay (see Income)" : "";
+    });
+  }
+
   const ownsNow = () => {
     const h = state.settings.home;
     return blank(h.buyAge) || +h.buyAge <= +state.settings.currentAge;
@@ -700,6 +736,7 @@
     }
     paintCurrency();
     paintExpandAll();
+    if (state.settings.income) paintIncomeMode();
   }
 
   function paintExpandAll() {
@@ -863,7 +900,8 @@
     confirmTwice(ev.currentTarget, "Click again to clear everything", clearAll);
   });
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-wizard]")) window.WealthWizard.open();
+    if (ev.target.closest("[data-wizard-edit]")) { setFull(false); window.WealthWizard.open({ edit: true }); }
+    else if (ev.target.closest("[data-wizard]")) window.WealthWizard.open();
     else if (ev.target.closest("[data-clear]")) clearAll();
     else if (ev.target.closest("[data-demo]")) loadDemo();
     else if (ev.target.closest("[data-add-first]")) {
@@ -894,7 +932,8 @@
     fireList.innerHTML = E.FIRE_TYPES.map((t) => `
       <div class="fire-row" data-key="${t.key}">
         <label class="fire-show"><input type="checkbox" data-fire-show="${t.key}" aria-label="Show ${esc(t.name)} on the chart"><span class="dash" aria-hidden="true"></span></label>
-        <div class="fire-nm"><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span><span class="fire-spend"></span></div>
+        <div class="fire-nm"><b>${esc(t.name)} <span class="goal-chip">Your goal</span></b><span>${esc(t.blurb)}</span><span class="fire-spend"></span>
+          <label class="goal-pick"><input type="radio" name="fireGoal" value="${t.key}"> Make this my goal</label></div>
         <div class="fire-need"><span class="k">Need</span><b class="v-need"></b></div>
         <div class="fire-prog"><div class="bar"><i></i></div><span class="pc"></span></div>
         <div class="fire-when"><span class="k k1"></span><b class="v1"></b></div>
@@ -902,8 +941,15 @@
       </div>`).join("");
   }
   fireList.addEventListener("change", (ev) => {
+    if (ev.target.name === "fireGoal") {
+      state.ui.fireGoal = ev.target.value;
+      if (!state.ui.fireShow.includes(ev.target.value)) state.ui.fireShow = E.FIRE_TYPES.map((t) => t.key).filter((x) => x === ev.target.value || state.ui.fireShow.includes(x));
+      update();
+      return;
+    }
     const k = ev.target.dataset.fireShow;
     if (!k) return;
+    if (!ev.target.checked && k === state.ui.fireGoal) { ev.target.checked = true; setStatus("Your goal always shows on the chart. Pick another goal first."); return; }
     const set = new Set(state.ui.fireShow);
     if (ev.target.checked) set.add(k); else set.delete(k);
     state.ui.fireShow = E.FIRE_TYPES.map((t) => t.key).filter((x) => set.has(x));
@@ -932,6 +978,8 @@
       $("input", row).checked = state.ui.fireShow.includes(t.key);
       row.classList.toggle("shown", state.ui.fireShow.includes(t.key));
       row.classList.toggle("main", t.key === mainFireKey());
+      row.classList.toggle("goal", t.key === state.ui.fireGoal);
+      $('input[name="fireGoal"]', row).checked = t.key === state.ui.fireGoal;
       let spend = "";
       if (t.spend !== null && t.key !== "barista") spend = `${fmt(t.spend)} a year`;
       if (t.key === "barista") spend = `${fmt(t.spend)} a year, ${fmt(t.income)} of it from part-time work${t.until ? ` until ${t.until}` : ""}`;
@@ -960,19 +1008,42 @@
     for (const k in ph) { const el = $(`[data-fire="${k}"]`); if (el) el.placeholder = `${Math.round(spend * ph[k]).toLocaleString("en-GB")} (auto)`; }
   }
   // the bold target: regular FIRE if shown, else the first one shown
-  const mainFireKey = () => (state.ui.fireShow.includes("fire") ? "fire" : state.ui.fireShow[0] || null);
+  const mainFireKey = () => (state.ui.fireShow.includes(state.ui.fireGoal) ? state.ui.fireGoal : state.ui.fireShow.includes("fire") ? "fire" : state.ui.fireShow[0] || null);
   function scheduleFireStops() {
     clearTimeout(fireTimer);
     fireTimer = setTimeout(() => {
       const full = E.fireTypes(state.accounts, state.settings);
       lastFire = full;
       paintFire(full, true);
+      paintFullSum();
     }, 160);
   }
 
   // ======================================================================
   // Full-screen chart
   // ======================================================================
+  function paintFullSum() {
+    const box = $("#fullSum");
+    if (!lastResult || !lastFire) { box.innerHTML = ""; return; }
+    const g = fireOf(state.ui.fireGoal) || fireOf("fire");
+    const { sim, retireAge } = lastResult;
+    const never = state.settings.retireMode === "never";
+    const pct = Math.round(g.progress * 100);
+    const v = (a) => (a === undefined ? "…" : a === null ? "—" : ageStr(a));
+    const stopLabel = g.key === "coast" ? "Coasting from" : g.key === "barista" ? "Part-time from" : "Could stop at";
+    const stopVal = g.key === "coast" ? v(g.reachedAge) : v(g.stopAge);
+    const cell = (k, val, sub) => `<div class="fs-cell"><span class="k">${esc(k)}</span><b>${esc(val)}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</div>`;
+    const cells = [
+      `<div class="fs-goal"><span class="k">Your goal</span><b>${esc(g.name)}</b><div class="bar"><i style="width:${Math.min(100, pct)}%"></i></div><span class="s">${pct >= 100 ? "Reached" : pct + "% there"} · need ${esc(fmt(g.number))}</span></div>`,
+      cell(stopLabel, stopVal, g.key === "coast" ? `then retire at ${g.coastAge}` : g.key === "fire" ? "with money lasting to " + sim.settings.endAge : ""),
+      cell("Reached at", g.key === "coast" ? `${g.coastAge}` : v(g.reachedAge), "if you keep saving"),
+      never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : `${retireAge}`, sim.ranOutAge === null ? "money lasts" : `short from ${Math.floor(sim.ranOutAge)}`),
+    ];
+    if (sim.home && sim.home.startLoan > 0) cells.push(cell("Mortgage-free", v(sim.home.paidOffAge), `${fmt(sim.home.payment)} a month`));
+    box.innerHTML = `<div class="fs-cells">${cells.join("")}</div>
+      <div class="fs-btns"><button type="button" class="btn sm" data-wizard-edit>${ico("presentation")}Change my answers</button></div>`;
+  }
+
   function setFull(on) {
     const panel = $("#chartPanel");
     panel.classList.toggle("full", on);
@@ -1100,6 +1171,7 @@
     paintFire(lastFire, false);
     scheduleFireStops();
 
+    paintIncome(sim);
     paintOverview(sim, refAge, sc);
     paintAccountResults(sim, refAge, sc);
     paintHome(sim, sc);
@@ -1118,6 +1190,27 @@
 
     if (state.ui.view === "chart") drawChart();
     else renderTable(rows, sc, homeOn);
+    paintFullSum();
+  }
+
+  function paintIncome(sim) {
+    const inc = state.settings.income;
+    const box = $("#incomeSum");
+    const pay = +inc.pay || 0;
+    if (!pay) { box.innerHTML = `<span class="muted">Add your take-home pay to see your savings rate and what's left each month.</span>`; return; }
+    const monthPay = pay / 12;
+    const saving = state.accounts.reduce((t, a) => t + (+a.monthly || 0), 0);
+    const h = sim.home;
+    const mortgageNow = h && h.owned && h.boughtAge === null && h.startLoan > 0 ? h.payment + (+state.settings.home.overpay || 0) : 0;
+    const left = monthPay - saving - mortgageNow;
+    const rate = Math.round((saving / monthPay) * 100);
+    const r10 = sim.rows[Math.min(10, sim.rows.length - 1)];
+    const cell = (k, v, sub, cls = "") => `<div class="cell ${cls}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}</div>`;
+    box.innerHTML =
+      cell("Take-home", `${fmt(monthPay)}/mo`, `${fmt(r10.pay / r10.inflationIndex)} a year in 10 years (today's money)`) +
+      cell("Saving", `${fmt(saving)}/mo`, `${rate}% of your pay`, rate >= 50 ? "good" : "") +
+      cell("Left to live on", `${fmt(left)}/mo`, mortgageNow ? `after ${fmt(mortgageNow)} mortgage` : "after saving", left < 0 ? "bad" : "");
+    if (left < 0) box.insertAdjacentHTML("beforeend", `<div class="warn">You're putting away more than you take home. Check the monthly amounts on your accounts.</div>`);
   }
 
   function paintAccountResults(sim, refAge, sc) {
@@ -1276,6 +1369,8 @@
     const series = buildSeries(rows);
     const head = ["Age", ...series.map((sr) => esc(sr.name)), "Invested"];
     if (homeOn) head.push("Home value", "Mortgage", "Net worth");
+    const hasPay = rows.some((r) => r.pay > 0);
+    if (hasPay) head.push("Pay");
     head.push("Paid in", "Bonus", "Cashed out", "Withdrawn");
     if (homeOn) head.push("Mortgage paid");
     head.push("Short");
@@ -1286,6 +1381,7 @@
       const cells = [i === 0 ? `${Math.round(r.age)} (now)` : Math.round(r.age),
         ...series.map((sr) => fmt(sr.values[i] * k)), `<strong>${fmt(r.total * k)}</strong>`];
       if (homeOn) cells.push(r.homeValue ? fmt(r.homeValue * k) : "", r.mortgage ? fmt(r.mortgage * k) : "", `<strong>${fmt(r.netWorth * k)}</strong>`);
+      if (hasPay) cells.push(m(r.pay));
       cells.push(m(r.contributions), m(r.bonuses), m(r.cashOut), m(r.withdrawals));
       if (homeOn) cells.push(m(r.mortgagePaid));
       cells.push(r.shortfall > 0 ? fmt(r.shortfall * k) : "");
@@ -1311,10 +1407,55 @@
       const v = state.settings.home[inp.dataset.home];
       if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v ?? "";
     });
+    document.querySelectorAll("[data-income]").forEach((inp) => {
+      const v = state.settings.income[inp.dataset.income];
+      if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v ?? "";
+    });
     syncRetireRadios();
     paintCurrency();
     paintHomeMode();
+    paintIncomeMode();
   }
+
+  // ---------- arrow keys, everywhere it makes sense ----------
+  document.addEventListener("keydown", (ev) => {
+    const t = ev.target;
+    if (ev.defaultPrevented || !t.closest || t.closest(".wiz") || t.closest("#colourPop")) return;
+    const k = ev.key;
+    const horiz = k === "ArrowLeft" || k === "ArrowRight";
+    const vert = k === "ArrowUp" || k === "ArrowDown";
+    const step = k === "ArrowLeft" || k === "ArrowUp" ? -1 : 1;
+    // switches (Today's money / Future money, Chart / Table, I'm buying / I own…): ← → change the choice
+    const seg = t.closest(".seg");
+    if (seg && t.tagName === "BUTTON" && horiz) {
+      const btns = [...seg.querySelectorAll("button:not([disabled])")];
+      const next = btns[(btns.indexOf(t) + step + btns.length) % btns.length];
+      ev.preventDefault(); next.focus(); next.click();
+      return;
+    }
+    // Overview: ↑ ↓ move between accounts, Alt + ↑ ↓ moves the account itself
+    const row = t.closest(".ov-row");
+    if (row && vert && t.tagName !== "INPUT") {
+      ev.preventDefault();
+      const id = +row.dataset.id;
+      if (ev.altKey) {
+        const btn = row.querySelector(`[data-act="nudge-${step < 0 ? "up" : "down"}"]`);
+        if (btn && !btn.disabled) { btn.click(); const again = ov.querySelector(`.ov-row[data-id="${id}"] .ov-name`); if (again) again.focus(); }
+        return;
+      }
+      const rows = [...ov.querySelectorAll(".ov-row")];
+      const next = rows[rows.indexOf(row) + step];
+      if (next) next.querySelector(".ov-name").focus();
+      return;
+    }
+    // lists of tick boxes: ↑ ↓ move down the list
+    const listItem = t.closest("#depList li, .fire-row");
+    if (listItem && vert && t.tagName === "INPUT" && t.type === "checkbox") {
+      const boxes = [...listItem.parentElement.querySelectorAll('input[type="checkbox"]:not(:disabled)')];
+      const next = boxes[boxes.indexOf(t) + step];
+      if (next) { ev.preventDefault(); next.focus(); }
+    }
+  });
 
   // ---------- bridge for the walkthrough (js/wizard.js) ----------
   window.WealthApp = {
@@ -1323,17 +1464,32 @@
     currency: cur,
     hasOwnPlan: () => !state.demo && !isEmpty(),
     exportPlan: () => $("#exportBtn").click(),
-    commitPlan(accounts, settings) {
-      const next = emptyState();
-      next.settings = { ...next.settings, ...settings, home: { ...HOME_DEFAULTS, ...settings.home }, fire: { ...E.FIRE_DEFAULTS } };
-      nextId = 1;
-      next.accounts = accounts.map((a) => makeAccount(a.type, { ...a }));
+    // accounts carrying an id are existing ones (edit mode): kept with their colour and group
+    commitPlan(accounts, settings, ui, edit) {
+      const base = edit ? JSON.parse(JSON.stringify(state)) : emptyState();
+      const next = { ...base, demo: false };
+      next.settings = {
+        ...base.settings, ...settings,
+        home: { ...HOME_DEFAULTS, ...(edit ? base.settings.home : {}), ...settings.home },
+        fire: { ...E.FIRE_DEFAULTS, ...(edit ? base.settings.fire : {}), ...(settings.fire || {}) },
+        income: { ...base.settings.income, ...(settings.income || {}) },
+      };
+      nextId = Math.max(0, ...accounts.map((a) => +a.id || 0)) + 1;
+      next.accounts = accounts.map((a) => (a.id ? { ...a } : makeAccount(a.type, { ...a, id: undefined })));
+      next.accounts.forEach((a) => { if (!a.id) a.id = nextId++; });
       G.assignSlots(next.accounts);
+      next.ui = { ...base.ui, ...(ui || {}) };
+      const shown = new Set([...(base.ui.fireShow || []), ...((ui && ui.fireShow) || [])]);
+      next.ui.fireShow = E.FIRE_TYPES.map((t) => t.key).filter((k) => k === next.ui.fireGoal || shown.has(k));
       state = next;
       boot();
-      setStatus("Plan built from the walkthrough. Fine-tune anything below.");
+      setStatus(edit ? "Plan updated from the walkthrough." : "Plan built from the walkthrough. Fine-tune anything below.");
       window.scrollTo({ top: 0 });
     },
+    showFull() { state.ui.view = "chart"; update(); setFull(true); },
+    fireTypesFor: (accounts, settings) => E.fireTypes(accounts, settings, { stopAges: false }),
+    homePayment: () => (lastResult && lastResult.sim.home ? lastResult.sim.home.payment : 0),
+    paysDeposit: (a) => paysDeposit(a),
   };
 
   bindSettings();

@@ -42,6 +42,19 @@
   };
   for (const k in PRESETS) PRESETS[k] = { ...PRESET_DEFAULTS, ...PRESETS[k] };
 
+  // How take-home pay grows, as rough guides (nominal % a year). Two phases: a faster
+  // climb for the first years (promotions, qualifying), then ordinary rises.
+  const PAY_SCALES = {
+    average: { label: "Average pay rises", note: "About 3% a year, roughly the UK average", fast: 3, fastYears: 0, later: 3 },
+    steady: { label: "Steady / public sector", note: "Pay bands and annual rises: about 2.5% a year", fast: 2.5, fastYears: 0, later: 2.5 },
+    hospitality: { label: "Hospitality & retail", note: "Often tied to minimum-wage rises: about 3% a year", fast: 3, fastYears: 0, later: 3 },
+    trades: { label: "Skilled trades", note: "4% while you qualify (5 years), then 3%", fast: 4, fastYears: 5, later: 3 },
+    tech: { label: "Tech & software", note: "Big jumps junior to senior: 7% for 8 years, then 3%", fast: 7, fastYears: 8, later: 3 },
+    professional: { label: "Professional (law, finance, medicine)", note: "6% for 12 years as you progress, then 3%", fast: 6, fastYears: 12, later: 3 },
+    flat: { label: "No real rises", note: "Pay just keeps up with inflation", fast: null, fastYears: 0, later: null },
+    custom: { label: "My own rate", note: "Pick a yearly rise yourself", fast: null, fastYears: 0, later: null },
+  };
+
   const num = (v, fallback = 0) => {
     const n = typeof v === "number" ? v : parseFloat(v);
     return Number.isFinite(n) ? n : fallback;
@@ -106,7 +119,29 @@
         .map((x) => ({ amount: Math.max(0, num(x.amount)), from: optNum(x.from), to: optNum(x.to) }))
         .filter((x) => x.amount > 0),
       home: normaliseHome(s.home),
+      income: normaliseIncome(s.income, num(s.inflation, 2.5)),
     };
+  }
+
+  function normaliseIncome(inc, inflation) {
+    const i = inc || {};
+    const scale = PAY_SCALES[i.scale] ? i.scale : "average";
+    const P = PAY_SCALES[scale];
+    const custom = num(i.customGrowth, 3);
+    const fast = scale === "custom" ? custom : scale === "flat" ? inflation : P.fast;
+    const later = scale === "custom" ? custom : scale === "flat" ? inflation : P.later;
+    return {
+      pay: Math.max(0, num(i.pay)), // take-home pay per year, today
+      scale, fast, later, fastYears: scale === "custom" || scale === "flat" ? 0 : P.fastYears,
+      followPay: i.followPay === true, // contributions rise with pay instead of each account's own rate
+    };
+  }
+
+  /** Pay multiplier after n whole years (1 now). */
+  function payFactor(income, years) {
+    let f = 1;
+    for (let y = 0; y < years; y++) f *= 1 + (y < income.fastYears ? income.fast : income.later) / 100;
+    return f;
   }
 
   /** Monthly payment for a home: the one you gave, or the standard one for the term. */
@@ -176,7 +211,7 @@
     function freshYear() {
       return {
         contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
-        mortgagePaid: 0, cashOut: 0, bonusUsed: accounts.map(() => 0),
+        mortgagePaid: 0, cashOut: 0, pay: 0, bonusUsed: accounts.map(() => 0),
       };
     }
 
@@ -194,7 +229,7 @@
         retired: retireAge !== null && age >= retireAge,
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
         otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
-        cashOut: yr.cashOut,
+        cashOut: yr.cashOut, pay: yr.pay,
       };
     }
 
@@ -265,13 +300,16 @@
         events.push({ age, type: "buy", price, deposit: home.deposit, loan: home.loan, payment: home.payment });
       }
 
+      // pay while working (part-time / Barista income is handled with spending)
+      if (!retired && s.income.pay > 0) yr.pay += (s.income.pay / 12) * payFactor(s.income, yearIdx);
+
       // 4. contributions (+ bonus) while working
       if (!retired && !(stopContribAge !== null && age >= stopContribAge)) {
         for (let i = 0; i < accounts.length; i++) {
           const a = accounts[i];
           if (closed[i] || a.monthly <= 0) continue;
           if (a.stopAge !== null && age >= a.stopAge) continue;
-          const c = a.monthly * Math.pow(1 + a.contribGrowth / 100, yearIdx);
+          const c = a.monthly * (s.income.followPay ? payFactor(s.income, yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
           let eligible = c;
           if (a.bonusCap !== null) {
             eligible = Math.max(0, Math.min(c, a.bonusCap - yr.bonusUsed[i]));
@@ -495,7 +533,7 @@
 
   const api = {
     PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
-    fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth,
+    fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
     normaliseAccount, normaliseSettings,
   };
 

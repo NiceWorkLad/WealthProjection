@@ -228,3 +228,29 @@ test("Coast: matches the compound-growth formula for a single account", () => {
   assert.equal(t.coast.curve.length, 61);
   close(t.coast.curve[30], 500000);
 });
+
+// ---- income & pay growth ----
+test("pay scales: two-phase growth", () => {
+  const inc = E.normaliseIncome({ scale: "tech", pay: 30000 }, 2.5);
+  close(E.payFactor(inc, 8), Math.pow(1.07, 8));
+  close(E.payFactor(inc, 10), Math.pow(1.07, 8) * Math.pow(1.03, 2));
+  const flat = E.normaliseIncome({ scale: "flat" }, 2);
+  close(E.payFactor(flat, 3), Math.pow(1.02, 3));
+  const custom = E.normaliseIncome({ scale: "custom", customGrowth: 4 }, 2);
+  close(E.payFactor(custom, 2), 1.0816);
+});
+
+test("contributions can follow pay instead of their own rate", () => {
+  const acc = [{ monthly: 100, growth: 0, contribGrowth: 50 }];
+  const own = E.simulate(acc, base, null);
+  close(own.rows[2].total - own.rows[1].total, 1800);
+  const follow = E.simulate(acc, { ...base, income: { pay: 20000, scale: "custom", customGrowth: 10, followPay: true } }, null);
+  close(follow.rows[2].total - follow.rows[1].total, 1320);
+});
+
+test("pay is recorded each working year and stops at retirement", () => {
+  const r = E.simulate([{ balance: 1e6 }], { ...base, income: { pay: 24000, scale: "custom", customGrowth: 0 } }, 32);
+  close(r.rows[1].pay, 24000);
+  close(r.rows[2].pay, 24000);
+  assert.equal(r.rows[3].pay, 0);
+});

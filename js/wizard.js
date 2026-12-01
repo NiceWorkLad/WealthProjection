@@ -1,9 +1,13 @@
 /*
- * Walkthrough: builds a plan one question at a time, like a short quiz.
- * Answers go into a draft; nothing changes in the app until "See my plan".
- * The draft survives closing the walkthrough, so it picks up where you left off.
+ * Walkthrough: builds (or edits) a plan one question at a time, like a short quiz.
+ * Answers go into a draft; nothing changes in the app until the last question.
+ * Finishing opens the full-screen chart. The draft survives closing, so it resumes.
  *
- * Needs window.WealthEngine, window.WealthIcons and window.WealthApp (set up by app.js).
+ * Keyboard: Enter continues · A, B, C… pick · arrow keys move between answers
+ * (and through the questions when nothing is selected) · the dot timeline at the
+ * top can be clicked, dragged, or moved with ← → when focused.
+ *
+ * Needs window.WealthEngine, window.WealthIcons and window.WealthApp (from app.js).
  */
 (function () {
   "use strict";
@@ -33,64 +37,120 @@
     crypto: "The growth rate is a guess: prices swing a lot, so try a cautious one.",
     property: "Counts towards your net worth but isn't sold to pay for retirement.",
     cash: "Savings rates change. 3.5% is a fair middle guess.",
-    isa: "7% a year is a common long-run guess for a global index fund. Leave it blank to use that.",
+    isa: "7% a year is a common long-run guess for a global index fund.",
     gia: "Growth is a long-run guess before tax. 7% is common for a global index fund.",
   };
+  const SCALE_ICON = { average: "trending-up", steady: "landmark", hospitality: "coins", trades: "briefcase", tech: "rocket", professional: "building-2", flat: "ban", custom: "sliders-horizontal" };
+  const GOAL_ICON = { lean: "piggy-bank", fire: "flame", chubby: "coins", fat: "sparkles", barista: "briefcase", coast: "sun" };
 
   let draft = null;
-  let at = 0; // index into the current step list
+  let at = 0;          // index into the current step list
+  let maxReached = 0;  // furthest step visited: the timeline lets you jump up to here
   let dlg = null;
   let errorMsg = "";
+  let keyN = 1;
   const api = () => window.WealthApp;
   const fmt = (v) => api().fmt(v);
   const cur = () => api().currency();
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v === "" || v === null || v === undefined || !Number.isFinite(+v) ? null : +v);
+  const blank = (v) => v === "" || v === null || v === undefined;
 
+  // ---------- drafts ----------
   function freshDraft() {
     const s = api().state().settings;
     const age = num(s.currentAge) ?? 30;
     return {
-      currentAge: age, endAge: num(s.endAge) ?? 95, annualSpend: num(s.annualSpend) ?? 25000,
+      edit: false,
+      currentAge: age, endAge: num(s.endAge) ?? 95,
+      pay: "", scale: null, customGrowth: 3, followPay: null,
+      annualSpend: num(s.annualSpend) ?? 25000,
       income: null, otherIncome: 12000, otherIncomeAge: 67,
-      types: [], acc: {},
+      accounts: [],
       home: null, buyAge: age + 3, price: 250000, houseGrowth: 3, depositFrom: [], extraDeposit: 0,
-      rate: 4.5, termYears: 25, payMode: "term", payment: 0, value: 250000, loan: 0,
+      rate: 4.5, termYears: 25, payMode: "term", payment: "", value: 250000, loan: 0,
+      goal: null, leanSpend: "", chubbySpend: "", fatSpend: "", baristaIncome: 12000, baristaUntil: 67, coastAge: 60,
       retire: null, retireAge: Math.max(age + 1, 55),
+    };
+  }
+
+  /** The current plan, as walkthrough answers (for "go through my plan"). */
+  function draftFromState() {
+    const st = api().state();
+    const s = st.settings;
+    const h = s.home || {};
+    const inc = s.income || {};
+    const f = s.fire || {};
+    const age = num(s.currentAge) ?? 30;
+    const accounts = st.accounts.map((a) => ({
+      k: "a" + a.id, id: a.id, type: a.type, name: a.name,
+      balance: a.balance, monthly: a.monthly, growth: a.growth, orig: JSON.parse(JSON.stringify(a)),
+    }));
+    let home = "none";
+    if (h.enabled) home = blank(h.buyAge) || +h.buyAge <= age ? "own" : "buy";
+    const other = +s.otherIncome || 0;
+    return {
+      edit: true,
+      currentAge: age, endAge: num(s.endAge) ?? 95,
+      pay: inc.pay ?? "", scale: inc.scale || "average", customGrowth: inc.customGrowth ?? 3, followPay: !!inc.followPay,
+      annualSpend: num(s.annualSpend) ?? 25000,
+      income: other > 0 ? (other === 12000 && +s.otherIncomeAge === 67 ? "state" : "other") : "none",
+      otherIncome: other || 12000, otherIncomeAge: num(s.otherIncomeAge) ?? 67,
+      accounts,
+      home,
+      buyAge: home === "buy" ? +h.buyAge : age + 3, price: num(h.price) ?? 250000, houseGrowth: num(h.growth) ?? 3,
+      depositFrom: home === "buy" ? accounts.filter((e) => api().paysDeposit(e.orig)).map((e) => e.k) : [],
+      extraDeposit: num(h.extraDeposit) ?? 0,
+      rate: num(h.rate) ?? 4.5, termYears: num(h.termYears) ?? 25,
+      payMode: home === "own" ? "payment" : h.payMode || "term",
+      payment: home === "own" ? (h.payMode === "payment" && +h.payment > 0 ? +h.payment : Math.round(api().homePayment()) || "") : h.payment || "",
+      value: num(h.price) ?? 250000, loan: num(h.loan) ?? 0,
+      goal: st.ui.fireGoal || "fire",
+      leanSpend: f.leanSpend ?? "", chubbySpend: f.chubbySpend ?? "", fatSpend: f.fatSpend ?? "",
+      baristaIncome: f.baristaIncome ?? 12000, baristaUntil: f.baristaUntil ?? 67, coastAge: f.coastAge ?? 60,
+      retire: s.retireMode || "auto", retireAge: num(s.retireAge) ?? Math.max(age + 1, 55),
     };
   }
 
   // ---------- turning the draft into a plan ----------
   function rawAccounts(d) {
-    return d.types.map((t) => {
-      const P = E.PRESETS[t];
-      const a = d.acc[t] || {};
-      const forHome = d.home === "buy" && d.depositFrom.includes(t);
-      return {
-        type: t, name: P.label,
-        balance: num(a.balance) ?? 0, monthly: num(a.monthly) ?? 0,
-        growth: num(a.growth) ?? P.growth, fee: P.fee, contribGrowth: 0,
+    return d.accounts.map((e) => {
+      const P = E.PRESETS[e.type] || E.PRESETS.custom;
+      const base = e.orig ? { ...e.orig } : {
+        type: e.type, name: e.name || P.label, fee: P.fee, contribGrowth: 0,
         bonus: P.bonus, bonusCap: P.bonusCap ?? "", stopAge: P.stopAge ?? "", accessAge: P.accessAge ?? "",
         earlyPenalty: P.earlyPenalty, includeInDrawdown: P.includeInDrawdown,
-        cashOutAge: forHome ? d.buyAge : "", cashOutAmount: "", cashOutToHome: forHome || P.cashOutToHome,
+        cashOutAge: "", cashOutAmount: "", cashOutToHome: P.cashOutToHome,
       };
+      const a = { ...base, balance: num(e.balance) ?? 0, monthly: num(e.monthly) ?? 0, growth: num(e.growth) ?? (e.orig ? e.orig.growth : P.growth) };
+      const forHome = d.home === "buy" && d.depositFrom.includes(e.k);
+      if (forHome) { a.cashOutToHome = true; a.cashOutAge = d.buyAge; a.cashOutAmount = ""; }
+      else if (e.orig && api().paysDeposit(e.orig)) { a.cashOutToHome = P.cashOutToHome; a.cashOutAge = ""; a.cashOutAmount = ""; }
+      return a;
     });
   }
   function settingsFrom(d) {
+    const st = api().state().settings;
     const home = d.home === "buy"
       ? { enabled: true, buyAge: d.buyAge, price: num(d.price) ?? 0, growth: num(d.houseGrowth) ?? 3, extraDeposit: num(d.extraDeposit) ?? 0,
-          loan: 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25, payMode: "term", payment: 0, overpay: 0, lastBuyAge: d.buyAge }
+          loan: 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25, payMode: "term", lastBuyAge: d.buyAge }
       : d.home === "own"
-        ? { enabled: true, buyAge: "", price: num(d.value) ?? 0, growth: num(d.houseGrowth) ?? 3, extraDeposit: 0,
+        ? { enabled: true, buyAge: "", price: num(d.value) ?? 0, growth: num(d.houseGrowth) ?? 3,
             loan: num(d.loan) ?? 0, rate: num(d.rate) ?? 4.5, termYears: num(d.termYears) ?? 25,
-            payMode: d.payMode, payment: num(d.payment) ?? 0, overpay: 0, lastBuyAge: "" }
+            payMode: num(d.loan) > 0 ? "payment" : "term", payment: num(d.payment) ?? 0 }
         : { enabled: false };
     return {
-      currentAge: d.currentAge, endAge: d.endAge, annualSpend: num(d.annualSpend) ?? 0, swr: 4, inflation: 2.5,
+      swr: d.edit ? st.swr : 4, inflation: d.edit ? st.inflation : 2.5,
+      currentAge: d.currentAge, endAge: d.endAge, annualSpend: num(d.annualSpend) ?? 0,
       otherIncome: d.income === "none" ? 0 : num(d.otherIncome) ?? 0,
       otherIncomeAge: d.income === "none" ? "" : d.otherIncomeAge,
       retireMode: d.retire || "auto", retireAge: d.retireAge,
       home,
+      income: { pay: d.pay, scale: d.scale || "average", customGrowth: d.customGrowth, followPay: d.followPay !== false },
+      fire: {
+        leanSpend: d.leanSpend, chubbySpend: d.chubbySpend, fatSpend: d.fatSpend,
+        baristaIncome: d.baristaIncome, baristaUntil: d.baristaUntil, coastAge: d.coastAge,
+      },
     };
   }
   function preview(retireOverride) {
@@ -104,109 +164,141 @@
   }
 
   // ---------- building blocks ----------
-  function numberInput(key, label, opts = {}) {
-    const v = draft[key] ?? "";
+  function input(attrs, label, value, opts = {}) {
     return `<label class="wiz-field${opts.big ? " big" : ""}">
       <span class="wiz-label">${esc(label)}${opts.note ? ` <small>${esc(opts.note)}</small>` : ""}</span>
       <span class="wiz-input${opts.money ? " money" : ""}">${opts.money ? `<span class="cur">${esc(cur())}</span>` : ""}
-        <input type="number" inputmode="decimal" data-k="${key}" value="${esc(v)}" ${opts.min !== undefined ? `min="${opts.min}"` : ""} ${opts.max !== undefined ? `max="${opts.max}"` : ""} step="${opts.step || 1}" ${opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ""}>
+        <input type="number" inputmode="decimal" ${attrs} value="${esc(value ?? "")}" ${opts.min !== undefined ? `min="${opts.min}"` : ""} ${opts.max !== undefined ? `max="${opts.max}"` : ""} step="${opts.step || 1}" ${opts.placeholder !== undefined ? `placeholder="${esc(opts.placeholder)}"` : ""}>
         ${opts.suffix ? `<span class="suf">${esc(opts.suffix)}</span>` : ""}</span>
     </label>`;
   }
-  function accInput(t, field, label, opts = {}) {
-    const a = draft.acc[t] || {};
-    const v = a[field] ?? "";
-    return `<label class="wiz-field">
-      <span class="wiz-label">${esc(label)}${opts.note ? ` <small>${esc(opts.note)}</small>` : ""}</span>
-      <span class="wiz-input${opts.money ? " money" : ""}">${opts.money ? `<span class="cur">${esc(cur())}</span>` : ""}
-        <input type="number" inputmode="decimal" data-acc="${t}" data-f="${field}" value="${esc(v)}" min="0" step="${opts.step || 1}" ${opts.placeholder !== undefined ? `placeholder="${esc(opts.placeholder)}"` : ""}>
-        ${opts.suffix ? `<span class="suf">${esc(opts.suffix)}</span>` : ""}</span>
-    </label>`;
-  }
+  const numberInput = (key, label, opts = {}) => input(`data-k="${key}"`, label, draft[key], opts);
+  const accInput = (e, field, label, opts = {}) => input(`data-acc="${e.k}" data-f="${field}"`, label, e[field], opts);
   function chips(key, values, label = (v) => v) {
-    return `<div class="wiz-chips">${values.map((v) => `<button type="button" class="wiz-chip" data-chip="${key}" data-v="${v}" aria-pressed="${String(+draft[key] === +v)}">${esc(label(v))}</button>`).join("")}</div>`;
+    return `<div class="wiz-chips" role="radiogroup">${values.map((v) => `<button type="button" class="wiz-chip" data-chip="${key}" data-v="${v}" role="radio" aria-checked="${String(+draft[key] === +v)}">${esc(label(v))}</button>`).join("")}</div>`;
   }
   const LETTERS = "ABCDEFGHI";
   function choices(key, list, multi) {
-    const sel = multi ? draft[key] : [draft[key]];
-    return `<div class="wiz-choices${list.length > 4 ? " many" : ""}" role="${multi ? "group" : "radiogroup"}">${list.map((c, i) => `
-      <button type="button" class="wiz-choice" data-choice="${key}" data-v="${c.v}" data-multi="${multi ? 1 : 0}" ${multi ? `aria-pressed="${sel.includes(c.v)}"` : `role="radio" aria-checked="${sel.includes(c.v)}"`}>
-        <span class="key" aria-hidden="true">${LETTERS[i]}</span>
+    const sel = multi ? (Array.isArray(draft[key]) ? draft[key] : []) : [draft[key]];
+    return `<div class="wiz-choices${list.length > 4 ? " many" : ""}" role="${multi ? "group" : "radiogroup"}">${list.map((c, i) => {
+      const on = c.on !== undefined ? c.on : sel.includes(c.v);
+      return `<button type="button" class="wiz-choice" data-choice="${key}" data-v="${c.v}" data-multi="${multi ? 1 : 0}" ${multi ? `aria-pressed="${on}"` : `role="radio" aria-checked="${on}"`}>
+        <span class="key" aria-hidden="true">${LETTERS[i] || ""}</span>
         ${c.icon ? ico(c.icon, "ci") : ""}
         <span class="ct"><b>${esc(c.title)}</b>${c.desc ? `<span>${esc(c.desc)}</span>` : ""}</span>
         <span class="tick" aria-hidden="true">${ico("check")}</span>
-      </button>`).join("")}</div>`;
+      </button>`;
+    }).join("")}</div>`;
   }
   const live = (html) => `<div class="wiz-live" aria-live="polite">${html}</div>`;
+  const countType = (t) => draft.accounts.filter((e) => e.type === t).length;
 
   // ---------- the questions ----------
   function steps() {
     const d = draft;
     const list = [];
+    const own = api().hasOwnPlan();
     list.push({
-      key: "welcome", kicker: "Walkthrough", title: "Let's build your plan",
-      sub: "A few quick questions, one at a time. Rough numbers are fine: you can fine-tune everything afterwards.",
-      body: () => {
-        const own = api().hasOwnPlan();
-        return `<ul class="wiz-list">
-            <li>${ico("user")}<span><b>You</b> and what you'll spend</span></li>
-            <li>${ico("wallet")}<span><b>Your accounts</b>: ISAs, pensions, savings</span></li>
+      key: "welcome", sec: "", kicker: d.edit ? "Walkthrough · your plan" : "Walkthrough",
+      title: d.edit ? "Let's go through your plan" : "Let's build your plan",
+      sub: d.edit ? "Your answers are filled in. Change anything as you go: the bits the walkthrough doesn't ask about (fees, groups, colours) are kept."
+        : "A few quick questions, one at a time. Rough numbers are fine: you can fine-tune everything afterwards.",
+      body: () => `<ul class="wiz-list">
+            <li>${ico("user")}<span><b>You</b>: your age and your pay</span></li>
+            <li>${ico("wallet")}<span><b>Your money</b>: spending, income later on, and your accounts</span></li>
             <li>${ico("house")}<span><b>Your home</b>, if you have or want one</span></li>
-            <li>${ico("hourglass")}<span><b>When to stop working</b>, then your result</span></li>
+            <li>${ico("flame")}<span><b>Your FIRE goal</b> and when to stop working</span></li>
           </ul>
-          ${own ? `<div class="wiz-note">${ico("info")}<span>This builds a <b>new plan</b> and replaces the one you have when you finish. <button type="button" class="linkish" data-export>Export your current plan</button> first if you want a copy.</span></div>` : ""}`;
-      },
+          ${own && !d.edit ? `<div class="wiz-note">${ico("info")}<span>You already have a plan. <button type="button" class="linkish" data-load-plan>Go through your plan instead</button>, or carry on to start a new one (it replaces yours when you finish).</span></div>` : ""}
+          ${d.edit ? `<div class="wiz-note">${ico("info")}<span>Or <button type="button" class="linkish" data-new-plan>start a new plan from scratch</button>.</span></div>` : ""}`,
       next: "Start",
     });
+
+    // You
     list.push({
-      key: "age", kicker: "You", title: "How old are you?",
+      key: "age", sec: "You", title: "How old are you?",
       body: () => numberInput("currentAge", "Age", { min: 16, max: 90, big: true, suffix: "years old" }),
       valid: () => (d.currentAge >= 16 && d.currentAge <= 90 ? "" : "Enter an age between 16 and 90."),
     });
     list.push({
-      key: "horizon", kicker: "You", title: "How long should your money last?",
+      key: "horizon", sec: "You", title: "How long should your money last?",
       sub: "The plan checks your money lasts to this age. Plan long: it's safer to have money left over.",
       body: () => chips("endAge", [85, 90, 95, 100], (v) => `To ${v}`) + numberInput("endAge", "Or type an age", { min: 40, max: 110, suffix: "years old" }),
       valid: () => (d.endAge > d.currentAge + 1 && d.endAge <= 110 ? "" : `Pick an age between ${d.currentAge + 2} and 110.`),
     });
+
+    // Income
     list.push({
-      key: "spend", kicker: "Spending", title: "Once you stop working, what will you spend a year?",
+      key: "pay", sec: "Income", title: "What's your take-home pay?",
+      sub: "After tax, per year. It's used for your savings rate and to grow your savings as your pay rises. Leave it blank if you'd rather not say.",
+      body: () => numberInput("pay", "Per year", { money: true, min: 0, step: 500, big: true, placeholder: "0" }) + live(payLive()),
+      live: payLive,
+      valid: () => (blank(d.pay) || +d.pay >= 0 ? "" : "Enter a yearly amount, or leave it blank."),
+    });
+    list.push({
+      key: "scale", sec: "Income", title: "How do you expect your pay to grow?",
+      sub: "Pick the closest. These are rough guides, not forecasts.",
+      body: () => choices("scale", Object.entries(E.PAY_SCALES).map(([k, p]) => ({ v: k, icon: SCALE_ICON[k], title: p.label, desc: p.note }))) +
+        (d.scale === "custom" ? `<div class="wiz-row narrow">${numberInput("customGrowth", "Rise each year", { step: 0.1, suffix: "%" })}</div>` : ""),
+      autoAdvance: (v) => v !== "custom",
+      valid: () => (d.scale ? "" : "Pick one."),
+    });
+    list.push({
+      key: "follow", sec: "Income", title: "Should your savings rise with your pay?",
+      sub: "If your pay goes up 5%, what you put in each month goes up 5% too. It's the easiest way to save more without noticing.",
+      body: () => choices("followPay", [
+        { v: "yes", icon: "trending-up", title: "Yes, save more as I earn more", desc: "Recommended", on: d.followPay === true },
+        { v: "no", icon: "ban", title: "No, keep my savings the same", desc: "Each account keeps its own setting", on: d.followPay === false },
+      ]),
+      autoAdvance: () => true,
+      valid: () => (d.followPay === null ? "Pick one." : ""),
+    });
+
+    // Spending & later income
+    list.push({
+      key: "spend", sec: "Spending", title: "Once you stop working, what will you spend a year?",
       sub: "In today's money, not counting a mortgage. What you spend now is a good start.",
       body: () => chips("annualSpend", [15000, 20000, 25000, 30000, 40000], (v) => `${cur()}${v / 1000}k`) +
-        numberInput("annualSpend", "Per year", { money: true, min: 0, step: 500, big: true }) +
-        live(d.annualSpend > 0 ? `That's about <b>${esc(fmt(d.annualSpend / 12))}</b> a month. The classic FIRE number for it is <b>${esc(fmt(d.annualSpend / 0.04))}</b>.` : ""),
-      live: () => (d.annualSpend > 0 ? `That's about <b>${esc(fmt(d.annualSpend / 12))}</b> a month. The classic FIRE number for it is <b>${esc(fmt(d.annualSpend / 0.04))}</b>.` : ""),
+        numberInput("annualSpend", "Per year", { money: true, min: 0, step: 500, big: true }) + live(spendLive()),
+      live: spendLive,
       valid: () => (num(d.annualSpend) !== null && d.annualSpend >= 0 ? "" : "Enter a yearly amount."),
     });
     list.push({
-      key: "income", kicker: "Income", title: "Will you get any income later on?",
+      key: "income", sec: "Spending", title: "Will you get any income later on?",
       sub: "Money that arrives without touching your savings, like the State Pension.",
       body: () => choices("income", [
         { v: "state", icon: "landmark", title: "The State Pension", desc: `About ${cur()}12,000 a year from 67` },
-        { v: "other", icon: "coins", title: "Something else", desc: "A final-salary pension, rent, part-time work…" },
+        { v: "other", icon: "coins", title: "Something else", desc: "A final-salary pension, rent…" },
         { v: "none", icon: "ban", title: "None, leave it out", desc: "The cautious option" },
       ]) + (d.income === "other" || d.income === "state"
         ? `<div class="wiz-row">${numberInput("otherIncome", "How much a year", { money: true, min: 0, step: 100, note: "today's money" })}${numberInput("otherIncomeAge", "From age", { min: 18, max: 110 })}</div>` : ""),
       autoAdvance: (v) => v === "none",
       valid: () => (!d.income ? "Pick one." : d.income !== "none" && !(d.otherIncome > 0) ? "Enter how much a year." : ""),
     });
+
+    // Accounts
     list.push({
-      key: "accounts", kicker: "Accounts", title: "Which of these do you have, or plan to open?",
-      sub: "Pick all that apply. You'll fill each one in next.",
-      body: () => choices("types", TYPES.map((t) => ({ v: t, icon: TYPE_ICON[t], title: E.PRESETS[t].label, desc: TYPE_BLURB[t] })), true),
-      valid: () => (d.types.length ? "" : "Pick at least one, even if it's just cash savings."),
+      key: "accounts", sec: "Accounts", title: "Which of these do you have, or plan to open?",
+      sub: d.edit ? "Your accounts are ticked. Untick one to remove it, tick a new one to add it." : "Pick all that apply. You'll fill each one in next.",
+      body: () => choices("types", TYPES.map((t) => {
+        const n = countType(t);
+        return { v: t, icon: TYPE_ICON[t], title: E.PRESETS[t].label, desc: n > 1 ? `You have ${n} of these` : TYPE_BLURB[t], on: n > 0 };
+      }), true),
+      valid: () => (d.accounts.length ? "" : "Pick at least one, even if it's just cash savings."),
     });
-    d.types.forEach((t, i) => {
-      const P = E.PRESETS[t];
+    d.accounts.forEach((e, i) => {
+      const P = E.PRESETS[e.type] || E.PRESETS.custom;
       list.push({
-        key: "acc-" + t, kicker: `Account ${i + 1} of ${d.types.length}`, title: `Your ${P.label}`, icon: TYPE_ICON[t],
-        sub: TYPE_HINT[t] || "",
-        body: () => `<div class="wiz-row">${accInput(t, "balance", "In it now", { money: true, step: 100, placeholder: "0" })}${accInput(t, "monthly", "Paid in each month", { money: true, step: 10, placeholder: "0" })}</div>
-          <div class="wiz-row narrow">${accInput(t, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>`,
+        key: "acc-" + e.k, sec: "Accounts", kicker: `Account ${i + 1} of ${d.accounts.length}`, title: `Your ${e.name || P.label}`, icon: TYPE_ICON[e.type],
+        sub: TYPE_HINT[e.type] || "",
+        body: () => `<div class="wiz-row">${accInput(e, "balance", "In it now", { money: true, step: 100, placeholder: "0" })}${accInput(e, "monthly", "Paid in each month", { money: true, step: 10, placeholder: "0" })}</div>
+          <div class="wiz-row narrow">${accInput(e, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>`,
       });
     });
+
+    // Home
     list.push({
-      key: "home", kicker: "Home", title: "Do you own a home, or plan to buy one?",
+      key: "home", sec: "Home", title: "Do you own a home, or plan to buy one?",
       body: () => choices("home", [
         { v: "buy", icon: "key-round", title: "I'm planning to buy", desc: "We'll work out the deposit and mortgage" },
         { v: "own", icon: "house", title: "I own one", desc: "With or without a mortgage" },
@@ -217,64 +309,92 @@
     });
     if (d.home === "buy") {
       list.push({
-        key: "buy-when", kicker: "Home", title: "When, and roughly how much?",
+        key: "buy-when", sec: "Home", title: "When, and roughly how much?",
         body: () => `<div class="wiz-row">${numberInput("buyAge", "Buy at age", { min: d.currentAge + 1, max: d.endAge - 1 })}${numberInput("price", "House price", { money: true, min: 0, step: 5000, note: "today's money" })}</div>
           ${chips("price", [150000, 200000, 250000, 300000, 400000], (v) => `${cur()}${v / 1000}k`)}`,
         valid: () => (d.buyAge > d.currentAge && d.buyAge < d.endAge ? (d.price > 0 ? "" : "Enter a house price.") : `Pick an age between ${d.currentAge + 1} and ${d.endAge - 1}.`),
       });
-      const usable = d.types.filter((t) => {
-        const P = E.PRESETS[t];
-        return P.includeInDrawdown !== false && !(P.accessAge && P.accessAge > d.buyAge && !(P.earlyPenalty > 0));
+      const usable = d.accounts.filter((e) => {
+        const P = E.PRESETS[e.type] || E.PRESETS.custom;
+        const access = e.orig ? num(e.orig.accessAge) : P.accessAge;
+        const penalty = e.orig ? +e.orig.earlyPenalty : P.earlyPenalty;
+        const spendable = e.orig ? e.orig.includeInDrawdown !== false : P.includeInDrawdown !== false;
+        return spendable && !(access && access > d.buyAge && !(penalty > 0));
       });
       list.push({
-        key: "buy-deposit", kicker: "Home", title: "What will pay the deposit?",
+        key: "buy-deposit", sec: "Home", title: "What will pay the deposit?",
         sub: "Tick the accounts you'll empty when you buy. A Lifetime ISA is made for this.",
         body: () => (usable.length
-          ? choices("depositFrom", usable.map((t) => ({ v: t, icon: TYPE_ICON[t], title: E.PRESETS[t].label })), true)
+          ? choices("depositFrom", usable.map((e) => ({ v: e.k, icon: TYPE_ICON[e.type], title: e.name || E.PRESETS[e.type].label })), true)
           : `<p class="wiz-sub">None of your accounts can be used by then, so the deposit comes from cash.</p>`) +
           numberInput("extraDeposit", "Plus cash from elsewhere", { money: true, min: 0, step: 500, note: "today's money" }) + live(depositLive()),
         live: depositLive,
-        valid: () => "",
       });
       list.push({
-        key: "buy-mortgage", kicker: "Home", title: "And the mortgage?",
-        sub: "Today's typical rates are around 4 to 5%. 25 years is the usual term.",
+        key: "buy-mortgage", sec: "Home", title: "And the mortgage?",
+        sub: "Typical rates are around 4 to 5%. 25 years is the usual term.",
         body: () => `<div class="wiz-row">${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}${numberInput("termYears", "Term", { min: 1, max: 40, suffix: "years" })}</div>` + live(mortgageLive()),
         live: mortgageLive,
         valid: () => (d.termYears >= 1 ? "" : "Enter a term in years."),
       });
     } else if (d.home === "own") {
       list.push({
-        key: "own-house", kicker: "Home", title: "Tell us about your home",
+        key: "own-house", sec: "Home", title: "Tell us about your home",
         body: () => `<div class="wiz-row">${numberInput("value", "Worth about", { money: true, min: 0, step: 5000 })}${numberInput("loan", "Mortgage left", { money: true, min: 0, step: 1000, note: "0 if none" })}</div>`,
         valid: () => (d.value > 0 ? "" : "Roughly what is it worth?"),
       });
       if (num(d.loan) > 0) {
         list.push({
-          key: "own-mortgage", kicker: "Home", title: "Your mortgage payments",
+          key: "own-mortgage", sec: "Home", title: "Your mortgage payments",
           sub: "It's on your statement or banking app.",
           body: () => `<div class="wiz-row">${numberInput("payment", "Monthly payment", { money: true, min: 0, step: 10 })}${numberInput("rate", "Interest rate", { min: 0, max: 15, step: 0.05, suffix: "%" })}</div>` + live(ownLive()),
           live: ownLive,
-          onEnter: () => { d.payMode = "payment"; },
           valid: () => (d.payment > 0 ? "" : "Enter your monthly payment."),
         });
       }
     }
+
+    // FIRE goal
     list.push({
-      key: "retire", kicker: "Stopping work", title: "When would you like to stop working?",
+      key: "goal", sec: "Goal", title: "What kind of FIRE are you aiming for?",
+      sub: "It sets the target on your chart. You can compare all of them afterwards.",
+      body: () => {
+        const ft = goalTypes();
+        const need = (k) => { const t = ft.find((x) => x.key === k); return t ? `Need ${fmt(t.number)}` : ""; };
+        return choices("goal", E.FIRE_TYPES.map((t) => ({ v: t.key, icon: GOAL_ICON[t.key], title: t.name, desc: `${t.blurb} ${need(t.key)}` }))) + goalFollowUp() + live(goalLive());
+      },
+      live: goalLive,
+      autoAdvance: (v) => v === "fire",
+      valid: () => (d.goal ? "" : "Pick one."),
+    });
+
+    // Stop working
+    list.push({
+      key: "retire", sec: "Stop", title: "When would you like to stop working?",
       body: () => choices("retire", [
         { v: "auto", icon: "rocket", title: "As early as my money allows", desc: "We'll find the earliest age that works" },
         { v: "fixed", icon: "calendar", title: "At a set age", desc: "Check whether it works" },
         { v: "never", icon: "trending-up", title: "Not sure yet", desc: "Just show how it grows" },
       ]) + (d.retire === "fixed" ? `<div class="wiz-row narrow">${numberInput("retireAge", "Stop at age", { min: d.currentAge + 1, max: d.endAge - 1 })}</div>` : ""),
-      autoAdvance: (v) => v !== "fixed",
       valid: () => (!d.retire ? "Pick one." : d.retire === "fixed" && !(d.retireAge > d.currentAge && d.retireAge < d.endAge) ? `Pick an age between ${d.currentAge + 1} and ${d.endAge - 1}.` : ""),
-      next: "Show my result",
+      next: d.edit ? "Update my plan" : "Show my plan",
+      final: true,
     });
-    list.push({ key: "result", kicker: "Your result", title: "", body: resultBody, next: "See my plan", final: true });
     return list;
   }
 
+  // ---------- live hints ----------
+  function payLive() {
+    const p = num(draft.pay);
+    return p > 0 ? `That's about <b>${esc(fmt(p / 12))}</b> a month.` : "";
+  }
+  function spendLive() {
+    const d = draft;
+    if (!(d.annualSpend > 0)) return "";
+    let s = `That's about <b>${esc(fmt(d.annualSpend / 12))}</b> a month. The classic FIRE number for it is <b>${esc(fmt(d.annualSpend / 0.04))}</b>.`;
+    if (num(d.pay) > 0) s += ` You take home <b>${esc(fmt(d.pay / 12))}</b> a month now.`;
+    return s;
+  }
   function depositLive() {
     const { sim } = preview(null);
     const h = sim.home;
@@ -289,8 +409,10 @@
     const { sim } = preview(null);
     const h = sim.home;
     if (!h || h.boughtAge === null) return "";
-    return `Borrowing about <b>${esc(fmt(h.startLoan / (sim.rows.find((x) => x.age >= h.boughtAge - 1e-6) || sim.rows[0]).inflationIndex))}</b> (today's money). ` +
-      `Monthly payment: <b>${esc(fmt(h.payment))}</b>${h.paidOffAge !== null ? `, mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>` : ""}.`;
+    const r = sim.rows.find((x) => x.age >= h.boughtAge - 1e-6) || sim.rows[0];
+    let s = `Borrowing about <b>${esc(fmt(h.startLoan / r.inflationIndex))}</b> (today's money). Monthly payment: <b>${esc(fmt(h.payment))}</b>${h.paidOffAge !== null ? `, mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>` : ""}.`;
+    if (num(draft.pay) > 0) s += ` That's ${Math.round((h.payment * 12 / draft.pay) * 100)}% of today's take-home pay.`;
+    return s;
   }
   function ownLive() {
     if (!(draft.payment > 0)) return "";
@@ -300,46 +422,25 @@
     if (h.paymentTooLow) return `<span class="bad">That doesn't cover the interest, so the mortgage would never shrink.</span>`;
     return h.paidOffAge !== null ? `At that rate you'll be mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>.` : "";
   }
-
-  function resultBody() {
-    const { sim, retireAge, settings } = preview();
-    const rows = sim.rows;
-    const at = (age) => rows.find((r) => r.age >= age - 1e-6) || rows[rows.length - 1];
-    const fire = E.fireNumber(settings);
-    const fireAge = E.fireNumberAge(rawAccounts(draft), settings);
-    let hero, heroSub;
-    if (draft.retire === "never") {
-      const last = rows[rows.length - 1];
-      hero = fmt(last.netWorth / last.inflationIndex);
-      heroSub = `your net worth at ${settings.endAge}, in today's money`;
-    } else if (retireAge === null) {
-      hero = "Not yet";
-      heroSub = `at these numbers the money doesn't last to ${settings.endAge}, even working until then. Try spending less or paying in more.`;
-    } else {
-      hero = `Age ${retireAge}`;
-      heroSub = draft.retire === "auto"
-        ? `the earliest you could stop working, with money lasting to ${settings.endAge}`
-        : sim.ranOutAge === null ? `works: your money lasts to ${settings.endAge}` : `runs short from age ${Math.floor(sim.ranOutAge)}`;
-    }
-    const facts = [];
-    facts.push([`FIRE number`, fmt(fire), fireAge !== null ? `reached at ${Math.floor(fireAge)}` : `not reached by ${settings.endAge}`]);
-    if (retireAge !== null && draft.retire !== "never") {
-      const r = at(retireAge);
-      facts.push([`Invested at ${retireAge}`, fmt(r.total / r.inflationIndex), "today's money"]);
-    } else {
-      const r = at(Math.min(60, settings.endAge));
-      facts.push([`Invested at ${Math.floor(r.age)}`, fmt(r.total / r.inflationIndex), "today's money"]);
-    }
-    if (sim.home && sim.home.startLoan > 0) facts.push(["Mortgage-free", sim.home.paidOffAge !== null ? `at ${Math.floor(sim.home.paidOffAge)}` : "not in time", `${fmt(sim.home.payment)} a month`]);
-    else facts.push(["Accounts", String(draft.types.length), draft.types.map((t) => E.PRESETS[t].label).slice(0, 3).join(", ") + (draft.types.length > 3 ? "…" : "")]);
-    const good = draft.retire === "never" || (retireAge !== null && sim.ranOutAge === null);
-    return `<div class="wiz-result${good ? "" : " warn"}">
-        <span class="wiz-res-ico">${ico(good ? "party-popper" : "info")}</span>
-        <div class="wiz-res-v">${esc(hero)}</div>
-        <p>${esc(heroSub)}</p>
-      </div>
-      <div class="wiz-facts">${facts.map(([k, v, s]) => `<div><span class="k">${esc(k)}</span><b>${esc(v)}</b><span class="s">${esc(s)}</span></div>`).join("")}</div>
-      <p class="wiz-sub">Everything you entered becomes a normal plan you can tweak: growth rates, fees, groups, colours and more.</p>`;
+  function goalTypes() {
+    try { return api().fireTypesFor(rawAccounts(draft), settingsFrom(draft)); } catch (_) { return []; }
+  }
+  function goalFollowUp() {
+    const d = draft;
+    const spend = +d.annualSpend || 0;
+    if (d.goal === "lean") return `<div class="wiz-row narrow">${numberInput("leanSpend", "Lean budget a year", { money: true, step: 500, placeholder: Math.round(spend * 0.7), note: "blank = 70% of your spending" })}</div>`;
+    if (d.goal === "chubby") return `<div class="wiz-row narrow">${numberInput("chubbySpend", "Chubby budget a year", { money: true, step: 500, placeholder: Math.round(spend * 1.5), note: "blank = 150%" })}</div>`;
+    if (d.goal === "fat") return `<div class="wiz-row narrow">${numberInput("fatSpend", "Fat budget a year", { money: true, step: 1000, placeholder: Math.round(spend * 2), note: "blank = 200%" })}</div>`;
+    if (d.goal === "barista") return `<div class="wiz-row">${numberInput("baristaIncome", "Part-time income a year", { money: true, step: 500, note: "today's money" })}${numberInput("baristaUntil", "Until age", { min: d.currentAge + 1, max: d.endAge })}</div>`;
+    if (d.goal === "coast") return `<div class="wiz-row narrow">${numberInput("coastAge", "Coast until age", { min: d.currentAge + 1, max: d.endAge, note: "when you'd fully retire" })}</div>`;
+    return "";
+  }
+  function goalLive() {
+    if (!draft.goal) return "";
+    const t = goalTypes().find((x) => x.key === draft.goal);
+    if (!t) return "";
+    if (t.key === "coast") return `You'd need <b>${esc(fmt(t.number))}</b> invested today to coast to <b>${esc(fmt(t.fullNumber))}</b> by ${t.coastAge}.`;
+    return `You'd need <b>${esc(fmt(t.number))}</b> invested${t.reachedAge !== null && t.reachedAge !== undefined ? `, reached at about <b>${Math.floor(t.reachedAge)}</b> if you keep saving` : ""}.`;
   }
 
   // ---------- dialog ----------
@@ -350,7 +451,11 @@
     dlg.setAttribute("aria-labelledby", "wizTitle");
     dlg.innerHTML = `
       <div class="wiz-top">
-        <div class="wiz-prog" aria-hidden="true"></div>
+        <div class="wiz-line" role="slider" tabindex="0" aria-label="Questions: drag, click a dot, or use the arrow keys">
+          <div class="wl-track"><div class="wl-fill"></div></div>
+          <div class="wl-dots"></div>
+          <div class="wl-secs" aria-hidden="true"></div>
+        </div>
         <div class="wiz-meta"><span class="wiz-count"></span>
           <button type="button" class="linkish" data-restart>Start again</button>
           <button type="button" class="icon" data-close aria-label="Close the walkthrough">${ico("x")}</button>
@@ -359,7 +464,7 @@
       <div class="wiz-stage"><form class="wiz-card" novalidate></form></div>
       <div class="wiz-foot">
         <button type="button" class="btn" data-back>${ico("arrow-left")}Back</button>
-        <span class="wiz-keys" aria-hidden="true">Press Enter to continue · A, B, C to pick</span>
+        <span class="wiz-keys" aria-hidden="true">Enter to continue · A, B, C or arrow keys to pick</span>
         <button type="button" class="btn primary" data-next><span>Next</span>${ico("arrow-right")}</button>
       </div>`;
     document.body.appendChild(dlg);
@@ -371,31 +476,96 @@
     dlg.querySelector("[data-next]").addEventListener("click", () => go(+1));
     dlg.querySelector("[data-back]").addEventListener("click", () => go(-1));
     dlg.querySelector("[data-close]").addEventListener("click", close);
-    dlg.querySelector("[data-restart]").addEventListener("click", () => { draft = freshDraft(); at = 0; render(); });
+    dlg.querySelector("[data-restart]").addEventListener("click", () => { draft = draft && draft.edit ? draftFromState() : freshDraft(); at = 0; maxReached = draft.edit ? 999 : 0; render(); });
     dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); close(); });
     dlg.addEventListener("keydown", onKey);
+    bindTimeline(dlg.querySelector(".wiz-line"));
     return dlg;
   }
 
   function current() {
     const list = steps();
     if (at >= list.length) at = list.length - 1;
+    maxReached = Math.min(Math.max(maxReached, at), list.length - 1);
     return { list, step: list[at] };
   }
 
-  function render(dir) {
+  // ---------- the dot timeline ----------
+  function paintTimeline(list) {
+    const line = dlg.querySelector(".wiz-line");
+    const n = list.length - 1; // dots for the questions (not the welcome page)
+    const pos = (i) => (n <= 1 ? 0 : ((i - 1) / (n - 1)) * 100);
+    line.querySelector(".wl-fill").style.width = (at <= 1 ? 0 : pos(at)) + "%";
+    line.querySelector(".wl-dots").innerHTML = list.slice(1).map((s, j) => {
+      const i = j + 1;
+      const cls = i === at ? "on" : i <= maxReached ? "done" : "";
+      return `<span class="wl-dot ${cls}" style="left:${pos(i)}%" data-i="${i}" title="${esc(s.title || s.kicker || "")}"></span>`;
+    }).join("");
+    // section names under the line, at each section's first question
+    const seen = new Set();
+    line.querySelector(".wl-secs").innerHTML = list.map((s, i) => {
+      if (!s.sec || seen.has(s.sec)) return "";
+      seen.add(s.sec);
+      return `<span class="${list[at] && list[at].sec === s.sec ? "on" : ""}" style="left:${pos(i)}%">${esc(s.sec)}</span>`;
+    }).join("");
+    line.setAttribute("aria-valuemin", "1");
+    line.setAttribute("aria-valuemax", String(n));
+    line.setAttribute("aria-valuenow", String(Math.max(1, at)));
+    line.setAttribute("aria-valuetext", at === 0 ? "Start" : `Question ${at} of ${n}: ${list[at].title}`);
+  }
+  function jump(i, animate) {
+    const { list } = current();
+    const target = Math.max(0, Math.min(i, maxReached, list.length - 1));
+    if (target === at) return;
+    const dir = target > at ? 1 : -1;
+    at = target;
+    errorMsg = "";
+    render(animate ? dir : 0, true);
+  }
+  function bindTimeline(line) {
+    let dragging = false;
+    const indexAt = (ev) => {
+      const r = line.querySelector(".wl-track").getBoundingClientRect();
+      const n = steps().length - 1;
+      const f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      return 1 + Math.round(f * (n - 1));
+    };
+    line.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      line.setPointerCapture(ev.pointerId);
+      line.classList.add("dragging");
+      jump(indexAt(ev), false);
+    });
+    line.addEventListener("pointermove", (ev) => { if (dragging) jump(indexAt(ev), false); });
+    const end = () => { dragging = false; line.classList.remove("dragging"); };
+    line.addEventListener("pointerup", end);
+    line.addEventListener("pointercancel", end);
+    line.addEventListener("keydown", (ev) => {
+      const n = steps().length - 1;
+      let i = Math.max(1, at);
+      if (ev.key === "ArrowRight" || ev.key === "ArrowUp") i++;
+      else if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") i--;
+      else if (ev.key === "Home") i = 1;
+      else if (ev.key === "End") i = n;
+      else return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      jump(i, true);
+    });
+  }
+
+  function render(dir, keepFocus) {
     const { list, step } = current();
-    if (step.onEnter) step.onEnter();
     const card = dlg.querySelector(".wiz-card");
-    const counted = list.length - 1; // welcome isn't a question
-    dlg.querySelector(".wiz-prog").innerHTML = list.slice(1).map((s, i) => `<i class="${i + 1 < at ? "done" : i + 1 === at ? "on" : ""}"></i>`).join("");
-    dlg.querySelector(".wiz-count").textContent = at === 0 ? "" : step.final ? "Done" : `Question ${at} of ${counted - 1}`;
+    const counted = list.length - 1;
+    paintTimeline(list);
+    dlg.querySelector(".wiz-count").textContent = at === 0 ? "" : `${step.sec ? step.sec + " · " : ""}Question ${at} of ${counted}`;
     dlg.querySelector("[data-restart]").hidden = at === 0;
     dlg.querySelector("[data-back]").style.visibility = at === 0 ? "hidden" : "";
     dlg.querySelector("[data-next] span").textContent = step.next || "Next";
     card.innerHTML = `
-      ${step.kicker ? `<div class="wiz-kicker">${step.icon ? ico(step.icon) : ""}${esc(step.kicker)}</div>` : ""}
-      ${step.title ? `<h2 id="wizTitle">${esc(step.title)}</h2>` : `<h2 id="wizTitle" class="sr">Your result</h2>`}
+      ${step.kicker || step.sec ? `<div class="wiz-kicker">${step.icon ? ico(step.icon) : ""}${esc(step.kicker || step.sec)}</div>` : ""}
+      <h2 id="wizTitle">${esc(step.title)}</h2>
       ${step.sub ? `<p class="wiz-sub">${esc(step.sub)}</p>` : ""}
       <div class="wiz-body">${step.body()}</div>
       <p class="wiz-err" role="alert">${esc(errorMsg)}</p>
@@ -405,8 +575,9 @@
       void card.offsetWidth;
       card.classList.add(dir > 0 ? "in-r" : "in-l");
     }
-    // focus: first empty-ish input, else first choice, else Next
-    const target = card.querySelector("input[type=number]") || card.querySelector('.wiz-choice[aria-checked="true"], .wiz-choice[aria-pressed="true"]') || card.querySelector(".wiz-choice") || dlg.querySelector("[data-next]");
+    if (keepFocus && dlg.contains(document.activeElement) && document.activeElement.closest(".wiz-line")) return;
+    const target = card.querySelector("input[type=number]") ||
+      card.querySelector('.wiz-choice[aria-checked="true"], .wiz-choice[aria-pressed="true"]') || card.querySelector(".wiz-choice") || dlg.querySelector("[data-next]");
     if (target) target.focus({ preventScroll: true });
     if (target && target.select) target.select();
   }
@@ -415,74 +586,133 @@
     const { step } = current();
     const box = dlg.querySelector(".wiz-live");
     if (box && step.live) box.innerHTML = step.live();
-    dlg.querySelectorAll("[data-chip]").forEach((c) => c.setAttribute("aria-pressed", String(+draft[c.dataset.chip] === +c.dataset.v)));
+    dlg.querySelectorAll("[data-chip]").forEach((c) => c.setAttribute("aria-checked", String(+draft[c.dataset.chip] === +c.dataset.v)));
   }
 
   function onInput(ev) {
     const el = ev.target;
     if (el.dataset.k) draft[el.dataset.k] = el.value === "" ? "" : +el.value;
     if (el.dataset.acc) {
-      const a = (draft.acc[el.dataset.acc] = draft.acc[el.dataset.acc] || {});
-      a[el.dataset.f] = el.value === "" ? "" : +el.value;
+      const e = draft.accounts.find((x) => x.k === el.dataset.acc);
+      if (e) e[el.dataset.f] = el.value === "" ? "" : +el.value;
     }
     if (errorMsg) { errorMsg = ""; dlg.querySelector(".wiz-err").textContent = ""; }
     refreshLive();
   }
 
-  function pick(btn) {
+  /** Choose an answer. advance=false keeps you on the page (arrow keys). */
+  function pick(btn, advance = true) {
     const key = btn.dataset.choice, v = btn.dataset.v;
+    errorMsg = "";
     if (btn.dataset.multi === "1") {
-      const arr = draft[key];
-      const i = arr.indexOf(v);
-      if (i >= 0) arr.splice(i, 1); else arr.push(v);
-      // keep accounts in the standard order
-      if (key === "types") arr.sort((a, b) => TYPES.indexOf(a) - TYPES.indexOf(b));
-      btn.setAttribute("aria-pressed", String(i < 0));
-      errorMsg = "";
+      if (key === "types") {
+        const n = countType(v);
+        if (n > 0) {
+          const gone = new Set(draft.accounts.filter((e) => e.type === v).map((e) => e.k));
+          draft.accounts = draft.accounts.filter((e) => e.type !== v);
+          draft.depositFrom = draft.depositFrom.filter((k) => !gone.has(k));
+        } else {
+          draft.accounts.push({ k: "n" + keyN++, type: v, name: E.PRESETS[v].label, balance: "", monthly: "", growth: "" });
+          draft.accounts.sort((a, b) => (a.orig && b.orig ? 0 : a.orig ? -1 : b.orig ? 1 : TYPES.indexOf(a.type) - TYPES.indexOf(b.type)));
+        }
+        btn.setAttribute("aria-pressed", String(n === 0));
+        const desc = btn.querySelector(".ct span");
+        if (desc) desc.textContent = TYPE_BLURB[v];
+      } else {
+        const arr = draft[key];
+        const i = arr.indexOf(v);
+        if (i >= 0) arr.splice(i, 1); else arr.push(v);
+        btn.setAttribute("aria-pressed", String(i < 0));
+      }
       dlg.querySelector(".wiz-err").textContent = "";
       refreshLive();
       return;
     }
-    draft[key] = v;
+    if (key === "followPay") draft.followPay = v === "yes";
+    else draft[key] = v;
     if (key === "income" && v === "state") { draft.otherIncome = 12000; draft.otherIncomeAge = 67; }
-    if (key === "income" && v === "other" && draft.otherIncome === 12000) { draft.otherIncome = ""; }
-    errorMsg = "";
+    if (key === "income" && v === "other" && draft.otherIncome === 12000) draft.otherIncome = "";
     const { step } = current();
-    if (step.autoAdvance && step.autoAdvance(v)) {
+    if (advance && step.autoAdvance && step.autoAdvance(v)) {
       btn.closest(".wiz-choices").querySelectorAll(".wiz-choice").forEach((b) => b.setAttribute("aria-checked", String(b === btn)));
       setTimeout(() => go(+1), 220);
-    } else {
-      render(); // reveals follow-up fields (amount, age…)
-      const follow = dlg.querySelector(".wiz-row input");
-      if (follow) { follow.focus(); follow.select(); }
+      return;
     }
+    // re-render: shows follow-up boxes (amount, age…) and refreshes hints
+    const idx = [...dlg.querySelectorAll(".wiz-choice")].indexOf(btn);
+    render(0, false);
+    const again = dlg.querySelectorAll(".wiz-choice")[idx];
+    const follow = dlg.querySelector(".wiz-row input");
+    if (!advance && again) again.focus();
+    else if (follow) { follow.focus(); follow.select(); }
+    else if (again) again.focus();
+  }
+
+  function chooseChip(chip, keepFocus) {
+    draft[chip.dataset.chip] = +chip.dataset.v;
+    const inp = dlg.querySelector(`input[data-k="${chip.dataset.chip}"]`);
+    if (inp) inp.value = chip.dataset.v;
+    errorMsg = "";
+    refreshLive();
+    if (keepFocus) chip.focus(); else if (inp) inp.focus(); // so Enter moves on
   }
 
   function onClick(ev) {
     const choice = ev.target.closest("[data-choice]");
     if (choice) return pick(choice);
     const chip = ev.target.closest("[data-chip]");
-    if (chip) {
-      draft[chip.dataset.chip] = +chip.dataset.v;
-      const inp = dlg.querySelector(`input[data-k="${chip.dataset.chip}"]`);
-      if (inp) { inp.value = chip.dataset.v; inp.focus(); } // so Enter moves on
-      errorMsg = "";
-      refreshLive();
-      return;
-    }
-    if (ev.target.closest("[data-export]")) api().exportPlan();
+    if (chip) return chooseChip(chip, false);
+    if (ev.target.closest("[data-load-plan]")) { draft = draftFromState(); at = 1; maxReached = 999; render(1); return; }
+    if (ev.target.closest("[data-new-plan]")) { draft = freshDraft(); at = 1; maxReached = 1; render(1); return; }
+  }
+
+  /** Move focus between answer cards with the arrow keys (grid-aware). */
+  function arrowChoices(ev, btn) {
+    const all = [...btn.closest(".wiz-choices").querySelectorAll(".wiz-choice")];
+    const i = all.indexOf(btn);
+    const top0 = all[0].offsetTop;
+    const cols = Math.max(1, all.filter((b) => b.offsetTop === top0).length);
+    const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[ev.key];
+    const j = i + d;
+    if (j < 0 || j >= all.length) return;
+    ev.preventDefault();
+    const next = all[j];
+    next.focus();
+    if (next.dataset.multi !== "1") pick(next, false); // radio-style: arrows select
   }
 
   function onKey(ev) {
-    // Enter continues; on pick-several tiles Space toggles and Enter still moves on
-    const onMulti = ev.target.closest('.wiz-choice[data-multi="1"]');
-    if (ev.key === "Enter" && !ev.shiftKey && (onMulti || !ev.target.closest("button"))) {
+    const t = ev.target;
+    if (t.closest(".wiz-line")) return; // the timeline handles its own keys
+    // Enter moves on: from a box, a chip, a tick-several card, or an answer that's already picked
+    const onMulti = t.closest('.wiz-choice[data-multi="1"]');
+    const onPicked = t.closest('.wiz-choice[aria-checked="true"]');
+    if (ev.key === "Enter" && !ev.shiftKey && (onMulti || onPicked || t.closest(".wiz-chip") || !t.closest("button"))) {
       ev.preventDefault();
       go(+1);
       return;
     }
-    // A, B, C… pick answers, quiz-style (not while typing in a box)
-    if (ev.target.tagName === "INPUT" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const arrow = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key);
+    if (arrow) {
+      const choice = t.closest(".wiz-choice");
+      if (choice) return arrowChoices(ev, choice);
+      const chip = t.closest(".wiz-chip");
+      if (chip && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
+        const all = [...chip.parentElement.children];
+        const next = all[all.indexOf(chip) + (ev.key === "ArrowRight" ? 1 : -1)];
+        if (next) { ev.preventDefault(); chooseChip(next, true); }
+        return;
+      }
+      if (t.tagName === "INPUT") return; // number boxes keep their own arrows
+      // nothing selected: arrows flick through the questions, like slides
+      if (ev.key === "ArrowRight") { ev.preventDefault(); go(+1); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); go(-1); }
+      return;
+    }
+    if (ev.key === "PageDown") { ev.preventDefault(); go(+1); return; }
+    if (ev.key === "PageUp") { ev.preventDefault(); go(-1); return; }
+    // A, B, C… pick answers, quiz-style (not while typing)
+    if (t.tagName === "INPUT" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const i = LETTERS.indexOf(ev.key.toUpperCase());
     if (ev.key.length === 1 && i >= 0) {
       const btn = dlg.querySelectorAll(".wiz-choice")[i];
@@ -490,20 +720,29 @@
     }
   }
 
+  function fail(problem) {
+    errorMsg = problem;
+    dlg.querySelector(".wiz-err").textContent = problem;
+    const card = dlg.querySelector(".wiz-card");
+    card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+  }
+
   function go(dir) {
     const { list, step } = current();
     if (dir > 0) {
       const problem = step.valid ? step.valid() : "";
-      if (problem) {
-        errorMsg = problem;
-        dlg.querySelector(".wiz-err").textContent = problem;
-        const card = dlg.querySelector(".wiz-card");
-        card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
-        return;
+      if (problem) return fail(problem);
+      if (step.final) {
+        // earlier answers may have changed since: check every question before finishing
+        for (let i = 1; i < list.length; i++) {
+          const p = list[i].valid ? list[i].valid() : "";
+          if (p) { at = i; errorMsg = p; render(-1); return; }
+        }
+        return finish();
       }
-      if (step.final) return finish();
       at = Math.min(at + 1, list.length - 1);
     } else {
+      if (at === 0) return;
       at = Math.max(0, at - 1);
     }
     errorMsg = "";
@@ -513,25 +752,29 @@
   function finish() {
     const accounts = rawAccounts(draft);
     const settings = settingsFrom(draft);
-    api().commitPlan(accounts, settings);
+    const ui = { fireGoal: draft.goal || "fire", fireShow: [draft.goal || "fire"] };
+    api().commitPlan(accounts, settings, ui, draft.edit);
     draft = null;
     at = 0;
-    close();
+    maxReached = 0;
+    close(true);
+    api().showFull(); // end on the full-screen chart
   }
 
-  function open() {
+  /** open() resumes; open({ edit: true }) loads the current plan; open({ fresh: true }) starts over. */
+  function open(opts = {}) {
     ensureDialog();
-    if (!draft) { draft = freshDraft(); at = 0; }
+    if (opts.edit) { draft = draftFromState(); at = 1; maxReached = 999; }
+    else if (opts.fresh || !draft) { draft = freshDraft(); at = 0; maxReached = 0; }
     errorMsg = "";
     if (!dlg.open) dlg.showModal();
     document.body.classList.add("wiz-open");
     render();
   }
-  function close() {
+  function close(silent) {
     if (dlg && dlg.open) dlg.close();
     document.body.classList.remove("wiz-open");
-    const back = document.getElementById("wizardBtn");
-    if (back) back.focus();
+    if (silent !== true) { const back = document.getElementById("wizardBtn"); if (back) back.focus(); }
   }
 
   window.WealthWizard = { open, close };

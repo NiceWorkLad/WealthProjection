@@ -1,0 +1,11 @@
+{
+  "name": "wealthprojection-feedback-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Feedback inbox and admin page for Wealth Projection",
+  "main": "server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

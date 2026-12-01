@@ -8,6 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#d52b1e">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d52b1e'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7h6v6'/%3E%3Cpath d='m22 7-8.5 8.5-5-5L2 17'/%3E%3C/g%3E%3C/svg%3E">
+  <meta name="feedback-endpoint" content="https://feedback.whittleadams.com/api/feedback">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -27,6 +28,7 @@
       <label class="btn" for="importFile" tabindex="0" id="importLabel" title="Import a saved plan (.json)"><svg data-icon="upload"></svg><span class="lbl">Import</span></label>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       <button type="button" class="btn" id="exportBtn" title="Save your plan as a .json file"><svg data-icon="download"></svg><span class="lbl">Export</span></button>
+      <button type="button" class="btn" id="feedbackBtn" title="Send feedback"><svg data-icon="message-square"></svg><span>Feedback</span></button>
       <div class="status" id="status" role="status"></div>
     </div>
   </header>
@@ -405,11 +407,41 @@
     <div class="cp-note">Picking a colour that's in use swaps the two.</div>
   </div>
 
+  <dialog id="feedbackDlg" class="fb-dlg" aria-labelledby="fbTitle">
+    <form id="feedbackForm" novalidate>
+      <div class="fb-head">
+        <h2 id="fbTitle"><svg data-icon="message-square"></svg>Send feedback</h2>
+        <button type="button" class="icon" id="fbClose" aria-label="Close"><svg data-icon="x"></svg></button>
+      </div>
+      <div class="fb-body">
+        <div class="seg" role="radiogroup" aria-label="Type of feedback" id="fbType">
+          <button type="button" role="radio" data-v="bug" aria-checked="false" aria-pressed="false">Bug</button>
+          <button type="button" role="radio" data-v="idea" aria-checked="true" aria-pressed="true">Idea</button>
+          <button type="button" role="radio" data-v="other" aria-checked="false" aria-pressed="false">Other</button>
+        </div>
+        <label class="field">Message
+          <textarea id="fbMessage" rows="6" maxlength="4000" required placeholder="What's wrong, or what would make this better?"></textarea>
+        </label>
+        <label class="field">Email <small>optional, only if you'd like a reply</small>
+          <input type="email" id="fbEmail" maxlength="200" autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="fb-hp" aria-hidden="true">Leave this empty <input type="text" id="fbWebsite" tabindex="-1" autocomplete="off"></label>
+        <p class="hint fb-note">Your plan isn't sent, just what you type here.</p>
+        <p class="fb-msg" id="fbMsg" role="status"></p>
+      </div>
+      <div class="fb-foot">
+        <button type="button" class="btn" id="fbCancel">Cancel</button>
+        <button type="submit" class="btn primary" id="fbSend">Send</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="js/icons.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/groups.js"></script>
   <script src="js/chart.js"></script>
   <script src="js/app.js"></script>
   <script src="js/wizard.js"></script>
+  <script src="js/feedback.js"></script>
 </body>
 </html>

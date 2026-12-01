@@ -178,7 +178,37 @@ colours: they're checked for colour-blind separation.
 ## Data
 
 Saved in your browser's localStorage. Use **Export** / **Import** to move it between devices as JSON.
-Nothing is sent anywhere.
+Your plan is never sent anywhere. The only thing that leaves the browser is feedback you choose to send.
+
+## Feedback
+
+The **Feedback** button in the toolbar opens a small form: Bug, Idea or Other, a message, and an
+optional email for a reply. It posts only what's typed there (plus which page you were on) to the
+feedback API in `feedback-api/`, at `https://feedback.whittleadams.com`. The endpoint is set by the
+`<meta name="feedback-endpoint">` tag in `index.html`.
+
+### Feedback API and admin page
+
+`feedback-api/server.js` is one file with no dependencies (Node's built-in `http` and `sqlite`),
+deployed with Kamal next to the other apps on srv-01, with the database on the `wealth_feedback_data` volume.
+
+- `https://feedback.whittleadams.com/admin`: sign in with the admin password to read feedback, filter
+  by Unread / Bugs / Ideas / Other, mark read, delete, or export everything as JSON.
+- Safety: only the Wealth Projection site may post (CORS), 5 posts per IP per 10 minutes and 300 a
+  day in total, a hidden honeypot field for bots, size and format checks on every field, and no IP
+  addresses stored. The admin side has a timing-safe password check, a lockout after 5 wrong tries
+  (20 an hour across everyone), a 12-hour `HttpOnly`, `Secure`, `SameSite=Strict` session cookie,
+  an Origin check on every action, and a no-script CSP. Messages are always shown escaped.
+
+First deploy:
+
+```sh
+cd feedback-api
+openssl rand -base64 24 > config/admin_password.key   # your admin password (gitignored); 12+ characters
+kamal setup                                         # later: kamal deploy
+```
+
+To change the password, edit `config/admin_password.key` and run `kamal deploy`. `kamal logs` follows the log.
 
 ## Hosting
 
@@ -194,7 +224,7 @@ quickhost deploy NiceWorkLad/WealthProjection   # → https://wealth-projection.
 ## Development
 
 ```sh
-npm test          # node --test, engine unit tests
+npm test          # node --test: engine, groups and feedback API tests
 python3 -m http.server   # or just open index.html
 ```
 
@@ -205,3 +235,5 @@ python3 -m http.server   # or just open index.html
 - `js/groups.js`: ordering, grouping and colour-swap helpers (pure, tested)
 - `js/chart.js`: SVG stacked bar / area chart with a debt band below zero and the year readout panel
 - `js/app.js`: UI state, inputs, persistence
+- `js/feedback.js`: the feedback dialog
+- `feedback-api/`: the feedback service and its admin page (Node, SQLite, Kamal)

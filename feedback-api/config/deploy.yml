@@ -1,0 +1,40 @@
+# Kamal config for the feedback API → https://feedback.whittleadams.com
+# Deploy from this folder:  cd feedback-api && kamal setup   (first time), then  kamal deploy
+service: wealth_feedback
+image: wealth_feedback
+
+servers:
+  web:
+    - 90.214.90.131
+
+proxy:
+  ssl: true
+  hosts:
+    - feedback.whittleadams.com
+  app_port: 3000
+  healthcheck:
+    path: /up
+
+registry:
+  server: localhost:5555
+
+env:
+  clear:
+    ALLOWED_ORIGINS: https://wealth-projection.whittleadams.com
+  secret:
+    - ADMIN_PASSWORD
+
+volumes:
+  - "wealth_feedback_data:/data"
+
+builder:
+  arch: amd64
+  context: .
+
+ssh:
+  user: niceworklad
+  keys:
+    - ~/.ssh/id_ed25519_kamal
+
+aliases:
+  logs: app logs -f

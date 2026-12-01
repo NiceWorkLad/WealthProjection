@@ -85,7 +85,7 @@
       },
       accounts: G.ordered(accounts, groups),
       groups,
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"], fireGoal: "fire" },
+      ui: { basis: "real", view: "chart", chartType: "bars", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire", "coast"], fireGoal: "fire" },
       demo: true,
     };
   }
@@ -105,7 +105,7 @@
       },
       accounts: [],
       groups: [],
-      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"], fireGoal: "fire" },
+      ui: { basis: "real", view: "chart", chartType: "bars", showEquity: true, showDebt: true, chartBy: "accounts", fireShow: ["fire"], fireGoal: "fire" },
       demo: false,
     };
   }
@@ -175,6 +175,7 @@
       if (obj.ui.showDebt === undefined) ui.showDebt = obj.ui.showHome;
     }
     delete ui.showHome;
+    if (!["bars", "area"].includes(ui.chartType)) ui.chartType = "bars";
     const fireKeys = E.FIRE_TYPES.map((t) => t.key);
     ui.fireShow = Array.isArray(ui.fireShow) ? ui.fireShow.filter((k) => fireKeys.includes(k)) : ["fire"];
     if (!fireKeys.includes(ui.fireGoal)) ui.fireGoal = "fire";
@@ -1019,7 +1020,11 @@
   }
 
   document.querySelectorAll("[data-basis]").forEach((b) => b.addEventListener("click", () => { state.ui.basis = b.dataset.basis; update(); }));
-  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { state.ui.view = b.dataset.view; update(); }));
+  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+    state.ui.view = b.dataset.view;
+    if (b.dataset.chart) state.ui.chartType = b.dataset.chart;
+    update();
+  }));
   document.querySelectorAll("[data-by]").forEach((b) => b.addEventListener("click", () => { state.ui.chartBy = b.dataset.by; update(); }));
 
   // ======================================================================
@@ -1191,8 +1196,8 @@
   $("#fullBtn").addEventListener("click", () => setFull(!$("#chartPanel").classList.contains("full")));
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && $("#chartPanel").classList.contains("full") && !$("#colourPop").contains(document.activeElement)) {
-      // first Esc hides the tooltip (handled by the chart); a second one leaves full screen
-      if ($("#tooltip").hidden) setFull(false);
+      // first Esc clears the hovered year (the chart stops it there); a second one leaves full screen
+      setFull(false);
     }
   });
 
@@ -1262,7 +1267,8 @@
 
     // toggles
     document.querySelectorAll("[data-basis]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.basis === state.ui.basis)));
-    document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === state.ui.view)));
+    document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed",
+      String(b.dataset.view === state.ui.view && (!b.dataset.chart || b.dataset.chart === state.ui.chartType))));
     document.querySelectorAll("[data-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.by === chartBy())));
     $('[data-by="groups"]').hidden = state.groups.length === 0;
     $('[data-by="people"]').hidden = !isCouple();
@@ -1539,7 +1545,7 @@
     const year0 = new Date().getFullYear();
     const age0 = rows[0].age;
     C.render($("#chart"), $("#tooltip"), {
-      rows, series, basis: state.ui.basis, targets, markers,
+      rows, series, basis: state.ui.basis, targets, markers, type: state.ui.chartType,
       yearOf: (age) => year0 + Math.round(age - age0),
       partner: isCouple() ? { name: name2(), name1: name1(), gap: ageGap() } : null,
       invested: rows.map((r) => r.total),
@@ -1695,6 +1701,6 @@
   bindSettings();
   renderFireList();
   boot();
-  if ("ResizeObserver" in window) new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartWrap"));
+  if ("ResizeObserver" in window) new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartPlot"));
   else window.addEventListener("resize", drawChart);
 })();

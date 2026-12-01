@@ -98,10 +98,13 @@ worth including your home), or the age it runs out. **Stop working** can also be
 
 ## Chart
 
+- **Bars** (the default) or **Area**: stacked by account, group or person, one bar per year.
 - **Full screen** button (Esc to leave).
 - Arrow keys work across the app: ← → on switches, ↑ ↓ between Overview rows (Alt+↑ ↓ moves an
   account), ↑ ↓ through tick-box lists.
-- Hover (or focus the chart and use ← →, Shift for 5 years, Home / End) for a breakdown of that year:
+- The panel beside the chart (below it on narrow screens) shows a breakdown of one year, so it never
+  covers the chart. It rests on your retirement year; hover (or focus the chart and use ← →, Shift for
+  5 years, Home / End) to see any other year:
   calendar year, working or retired, each account's value and share, the change on the year before,
   progress towards your FIRE target, which other targets you've passed, and withdrawals or shortfalls.
   The band under the pointer is highlighted.
@@ -189,5 +192,5 @@ python3 -m http.server   # or just open index.html
 - `fonts/`: Atkinson Hyperlegible (SIL OFL) and the Lucide licence (ISC)
 - `js/wizard.js`: the step-by-step walkthrough
 - `js/groups.js`: ordering, grouping and colour-swap helpers (pure, tested)
-- `js/chart.js`: SVG stacked area chart with a debt band below zero
+- `js/chart.js`: SVG stacked bar / area chart with a debt band below zero and the year readout panel
 - `js/app.js`: UI state, inputs, persistence

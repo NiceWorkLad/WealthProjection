@@ -1,8 +1,11 @@
 /*
- * Stacked area chart (SVG, no dependencies).
+ * Stacked bar or area chart (SVG, no dependencies).
  * WealthChart.render(svg, tooltip, opts) redraws everything each call.
+ * `tooltip` is a readout panel beside the chart: it shows the year under the
+ * pointer, and a resting year (retirement, else the last) when nothing is hovered.
  *
  * opts:
+ *   type        "bars" (default) or "area"
  *   rows        engine rows (one per year)
  *   series      [{ name, color, values: nominal per row }], stacked bottom → top
  *   debt        optional { name, values: nominal per row }: hatched band below zero
@@ -49,6 +52,7 @@
       rows, series, debt, basis, targets = [], markers = [], ranOutAge, fmt, fmtShort,
       tooltipExtra, totalLabel = "Total", yearOf, invested, partner,
     } = o;
+    const bars = o.type !== "area";
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
     const W = svg.clientWidth, H = svg.clientHeight;
@@ -77,7 +81,11 @@
     const yMin = maxDebt > 0 ? -Math.ceil((maxDebt * 1.04) / yStep) * yStep : 0;
 
     const a0 = rows[0].age, a1 = rows[rows.length - 1].age;
-    const x = (age) => M.left + ((age - a0) / (a1 - a0)) * pw;
+    // bars: one slot per year with the bar centred in it; area: first and last age on the edges
+    const slot = pw / rows.length;
+    const x = bars ? (age) => M.left + (age - a0 + 0.5) * slot : (age) => M.left + ((age - a0) / (a1 - a0)) * pw;
+    // where a year starts (markers, the run-out shading): the bar's left edge
+    const xs = bars ? (age) => M.left + (age - a0) * slot : x;
     const y = (v) => M.top + ph - ((v - yMin) / (yMax - yMin)) * ph;
 
     const defs = el("defs", {}, svg);
@@ -115,12 +123,23 @@
     }
 
     if (ranOutAge !== null && ranOutAge !== undefined) {
-      el("rect", { x: x(ranOutAge), y: M.top, width: Math.max(0, x(a1) - x(ranOutAge)), height: ph, class: "runout" }, svg);
+      el("rect", { x: xs(ranOutAge), y: M.top, width: Math.max(0, M.left + pw - xs(ranOutAge)), height: ph, class: "runout" }, svg);
     }
 
     // bands
     const bands = el("g", { class: "bands" }, svg);
+    const bw = Math.max(1, slot * (slot > 6 ? 0.74 : 0.86));
+    const barSeg = (grp, i, v0, v1, attrs) => {
+      const y0 = y(v0), y1 = y(v1);
+      if (Math.abs(y0 - y1) < 0.05) return;
+      el("rect", { x: x(rows[i].age) - bw / 2, y: Math.min(y0, y1), width: bw, height: Math.abs(y0 - y1), ...attrs }, grp);
+    };
     const bandEls = series.map((sr, k) => {
+      if (bars) {
+        const grp = el("g", { class: "band-g" + (slot > 5 ? " bar-g" : "") }, bands);
+        rows.forEach((r, i) => barSeg(grp, i, cum[i][k], cum[i][k + 1], { fill: sr.color }));
+        return grp;
+      }
       const topE = rows.map((r, i) => [x(r.age), y(cum[i][k + 1])]);
       const botE = rows.map((r, i) => [x(r.age), y(cum[i][k])]).reverse();
       const grp = el("g", { class: "band-g" }, bands);
@@ -133,8 +152,12 @@
       const topE = rows.map((r) => [x(r.age), y(0)]);
       const botE = rows.map((r, i) => [x(r.age), y(-debts[i])]);
       const grp = el("g", { class: "band-g debt-g" }, bands);
-      el("path", { d: pts(topE.concat(botE.slice().reverse())) + "Z", style: "fill:url(#debtHatch)" }, grp);
-      el("path", { d: pts(botE), class: "debt-edge", fill: "none" }, grp);
+      if (bars) {
+        rows.forEach((r, i) => barSeg(grp, i, 0, -debts[i], { style: "fill:url(#debtHatch)", class: "debt-bar" }));
+      } else {
+        el("path", { d: pts(topE.concat(botE.slice().reverse())) + "Z", style: "fill:url(#debtHatch)" }, grp);
+        el("path", { d: pts(botE), class: "debt-edge", fill: "none" }, grp);
+      }
       let bi = 0;
       debts.forEach((v, i) => { if (v > debts[bi]) bi = i; });
       if (y(-debts[bi]) - y(0) > 18) {
@@ -176,7 +199,7 @@
     const placed = [];
     markers.forEach((mk) => {
       if (mk.age < a0 || mk.age > a1) return;
-      const xx = x(mk.age);
+      const xx = xs(mk.age);
       const strong = mk.kind === "retire";
       el("line", { x1: xx, x2: xx, y1: M.top, y2: M.top + ph, class: strong ? "retire-line" : "event-line" }, svg);
       let row = 0;
@@ -188,13 +211,16 @@
     });
 
     // ---------- hover ----------
-    const hover = el("g", { class: "hover", visibility: "hidden" }, svg);
+    const hover = el("g", { class: "hover", display: "none" }, svg);
+    const col = el("rect", { y: M.top, height: ph, width: slot, class: "hover-col", visibility: bars ? "visible" : "hidden" }, hover);
     const cross = el("line", { y1: M.top, y2: M.top + ph, class: "crosshair" }, hover);
     const dots = series.map((sr) => el("circle", { r: 4.5, class: "hover-dot", style: `fill:${sr.color}` }, hover));
     const tDots = targets.map((t) => el("circle", { r: 3.5, class: "hover-tdot" + (t.main ? " main" : "") }, hover));
     const hit = el("rect", { x: M.left, y: 0, width: pw, height: H, fill: "transparent", class: "hit" }, svg);
-    const wrap = svg.parentElement;
     let current = null;
+    // resting year for the readout: retirement if it's on the chart, else the last year
+    const retireMk = markers.find((mk) => mk.kind === "retire" && mk.age >= a0 && mk.age <= a1);
+    const restI = retireMk ? Math.max(0, Math.min(rows.length - 1, Math.round(retireMk.age - a0))) : rows.length - 1;
 
     function bandAt(i, py) {
       // which band is under the pointer (by value), or -1 for none / -2 for debt
@@ -204,15 +230,17 @@
       return -1;
     }
 
-    function show(i, py, fromKey) {
-      current = i;
+    function show(i, py, fromKey, idle) {
+      current = idle ? null : i;
       const r = rows[i];
       const xx = x(r.age);
       const k = py === null ? -1 : bandAt(i, py);
-      hover.setAttribute("visibility", "visible");
+      hover.setAttribute("display", idle ? "none" : "inline");
+      col.setAttribute("x", xx - slot / 2);
       cross.setAttribute("x1", xx); cross.setAttribute("x2", xx);
+      cross.setAttribute("visibility", bars ? "hidden" : "visible");
       dots.forEach((d, j) => {
-        const vis = vals[i][j] > 0;
+        const vis = !bars && vals[i][j] > 0;
         d.setAttribute("visibility", vis ? "visible" : "hidden");
         d.setAttribute("cx", xx); d.setAttribute("cy", y(cum[i][j + 1]));
         d.setAttribute("r", j === k ? 6 : 4.5);
@@ -225,6 +253,7 @@
       const prev = i > 0 ? cum[i - 1][series.length] : null;
       const status = r.shortfall > 0 ? ["short", "Running short"] : r.retired ? ["ret", "Retired"] : ["work", "Working"];
       const parts = [];
+      if (idle) parts.push(`<div class="t-hint">${retireMk ? "At retirement" : "At the end"} · point at the chart for any year</div>`);
       parts.push(`<div class="t-top"><div><div class="t-age">${partner && partner.name1 !== "You" ? esc(partner.name1) + " " : "Age "}${Math.round(r.age)}${partner ? ` <span class="t-age2">· ${esc(partner.name)} ${Math.round(r.age + partner.gap)}</span>` : ""}</div>` +
         `${yearOf ? `<div class="t-year">${yearOf(r.age)}${i === 0 ? " · now" : ""}</div>` : ""}</div>` +
         `<span class="t-chip ${status[0]}">${status[1]}</span></div>`);
@@ -267,30 +296,15 @@
       if (r.shortfall > 0) parts.push(`<div class="t-note bad">Short by ${fmt(r.shortfall * scale(r))} in the year before</div>`);
       tooltip.innerHTML = parts.join("");
       tooltip.hidden = false;
-
-      // place it beside the crosshair, following the pointer up and down
-      const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
-      const ww = wrap.clientWidth, wh = wrap.clientHeight;
-      let left = xx + 18;
-      if (left + tw > ww - 4) left = xx - 18 - tw;
-      if (left < 4) left = 4;
-      let topY = (py === null ? M.top + 10 : py - th / 2);
-      topY = Math.max(4, Math.min(wh - th - 4, topY));
-      tooltip.style.left = left + "px";
-      tooltip.style.top = topY + "px";
+      tooltip.classList.toggle("live", !idle);
       if (fromKey) svg.setAttribute("aria-label", `Age ${Math.round(r.age)}: ${totalLabel} ${fmt(total)}`);
     }
-    function hide() {
-      current = null;
-      hover.setAttribute("visibility", "hidden");
-      bandEls.forEach((b) => b.classList.remove("dim"));
-      svg.classList.remove("hovering");
-      tooltip.hidden = true;
-    }
+    const hide = () => show(restI, null, false, true);
     const indexAt = (ev) => {
       const rect = svg.getBoundingClientRect();
-      const age = a0 + ((ev.clientX - rect.left - M.left) / pw) * (a1 - a0);
-      return [Math.max(0, Math.min(rows.length - 1, Math.round(age - a0))), ev.clientY - rect.top];
+      const px = ev.clientX - rect.left - M.left;
+      const i = bars ? Math.floor(px / slot) : Math.round((px / pw) * (a1 - a0));
+      return [Math.max(0, Math.min(rows.length - 1, i)), ev.clientY - rect.top];
     };
     hit.addEventListener("pointermove", (ev) => { const [i, py] = indexAt(ev); show(i, py); });
     hit.addEventListener("pointerdown", (ev) => { const [i, py] = indexAt(ev); show(i, py); });
@@ -305,12 +319,17 @@
       else if (ev.key === "ArrowLeft") i -= ev.shiftKey ? 5 : 1;
       else if (ev.key === "Home") i = 0;
       else if (ev.key === "End") i = n;
-      else if (ev.key === "Escape") return hide();
+      else if (ev.key === "Escape") {
+        if (current === null) return; // nothing to clear: let Esc through (e.g. to leave full screen)
+        ev.stopPropagation();
+        return hide();
+      }
       else return;
       ev.preventDefault();
       show(Math.max(0, Math.min(n, i)), null, true);
     };
     svg.onblur = hide;
+    hide();
   }
 
   root.WealthChart = { render, esc };

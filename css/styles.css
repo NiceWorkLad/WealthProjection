@@ -236,8 +236,14 @@ h1, h2, h3 { margin: 0; }
 .home-toggles { display: flex; gap: 14px; flex-wrap: wrap; }
 
 /* ---------- chart ---------- */
-.chart-wrap { position: relative; height: 430px; }
+/* the chart, with the year readout in its own column beside it (never on top of it) */
+.chart-panel { container-type: inline-size; }
+.chart-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: minmax(0, 1fr); gap: 14px; height: 430px; }
 @media (max-width: 1100px) { .chart-wrap { height: 340px; } }
+.chart-plot { position: relative; min-width: 0; min-height: 0; }
+@container (max-width: 760px) {
+  .chart-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px auto; height: auto; }
+}
 #chart { width: 100%; height: 100%; display: block; overflow: visible; }
 #chart text { font-family: var(--font); font-size: 11.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 #chart .gridline { stroke: var(--hair); stroke-width: 1; }
@@ -256,9 +262,8 @@ h1, h2, h3 { margin: 0; }
 #chart .debt-edge { stroke: var(--debt); stroke-width: 2; }
 
 .tooltip {
-  position: absolute; pointer-events: none; z-index: 3;
-  background: var(--chrome); border: 1px solid var(--fg); padding: 10px 12px; font-size: 13px; min-width: 200px;
-  box-shadow: 0 14px 40px var(--shadow);
+  background: var(--chrome); border: 1px solid var(--line); padding: 10px 12px; font-size: 13px;
+  overflow: auto; min-height: 0; align-self: start; max-height: 100%;
 }
 .tooltip .t-head { font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 6px; }
 .tooltip .t-row { display: flex; align-items: center; gap: 6px; }
@@ -658,7 +663,13 @@ body.wiz-open { overflow: hidden; }
 #chart .hover-tdot.main { stroke: var(--fg); stroke-width: 2; }
 #chart .crosshair { stroke: var(--fg); stroke-width: 1; opacity: .6; stroke-dasharray: 2 2; }
 
-.tooltip { min-width: 250px; max-width: 320px; padding: 0; transition: top .06s linear, left .06s linear; }
+.tooltip { padding: 0; transition: border-color .12s; }
+.tooltip.live { border-color: var(--fg); }
+.tooltip .t-hint { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding-top: 10px; }
+.tooltip .t-hint + .t-top { padding-top: 6px; }
+#chart .hover-col { fill: var(--fg); opacity: .07; pointer-events: none; }
+#chart .bar-g rect { stroke: var(--chrome); stroke-width: .75; }
+#chart .debt-bar { stroke: var(--debt); stroke-width: 1; }
 .tooltip > * { padding-left: 14px; padding-right: 14px; }
 .tooltip .t-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-top: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
 .tooltip .t-age { font-size: 20px; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
@@ -697,7 +708,8 @@ body.chart-full .results { z-index: 40; }
   position: fixed; inset: 0; z-index: 30; margin: 0; border: 0; overflow: auto;
   display: flex; flex-direction: column; padding: 16px max(20px, env(safe-area-inset-right, 0px)) 16px max(20px, env(safe-area-inset-left, 0px));
 }
-#chartPanel.full .chart-wrap { flex: 1; height: auto; min-height: 320px; }
+#chartPanel.full .chart-wrap { flex: 1; height: auto; min-height: 320px; grid-template-columns: minmax(0, 1fr) 300px; }
+@container (max-width: 760px) { #chartPanel.full .chart-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) auto; } }
 #chartPanel.full .table-wrap { flex: 1; max-height: none; }
 #chartPanel.full .panel-head h2 { font-size: 22px; }
 #chartPanel.full #chartFoot { display: none; }

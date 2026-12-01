@@ -76,7 +76,7 @@
       },
       accounts: G.ordered(accounts, groups),
       groups,
-      ui: { basis: "real", view: "chart", showHome: true, chartBy: "accounts" },
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts" },
     };
   }
 
@@ -124,6 +124,11 @@
     });
     G.assignSlots(accounts);
     const ui = { ...d.ui, ...(obj.ui || {}) };
+    if (obj.ui && typeof obj.ui.showHome === "boolean") {
+      if (obj.ui.showEquity === undefined) ui.showEquity = obj.ui.showHome;
+      if (obj.ui.showDebt === undefined) ui.showDebt = obj.ui.showHome;
+    }
+    delete ui.showHome;
     return { settings, accounts: G.ordered(accounts, groups), groups, ui };
   }
 
@@ -178,7 +183,8 @@
         update();
       });
     });
-    $("#showHome").addEventListener("change", (ev) => { state.ui.showHome = ev.target.checked; update(); });
+    $("#showEquity").addEventListener("change", (ev) => { state.ui.showEquity = ev.target.checked; update(); });
+    $("#showDebt").addEventListener("change", (ev) => { state.ui.showDebt = ev.target.checked; update(); });
   }
   function syncRetireRadios() {
     document.querySelectorAll('input[name="retireMode"]').forEach((r) => { r.checked = r.value === state.settings.retireMode; });
@@ -754,7 +760,10 @@
     $("#tableWrap").hidden = state.ui.view !== "table";
     $("#chartTitle").textContent = real ? "Projected wealth · today's money" : "Projected wealth · future money";
     $("#showHomeWrap").hidden = !homeOn;
-    $("#showHome").checked = !!state.ui.showHome;
+    $("#showEquity").checked = !!state.ui.showEquity;
+    $("#showDebt").checked = !!state.ui.showDebt;
+    // nothing to show for the mortgage if there never is one
+    $("#showDebt").closest("label").hidden = !rows.some((r) => r.mortgage > 0);
 
     // ----- tiles
     const now = rows[0];
@@ -794,10 +803,8 @@
 
     // ----- legend
     const legend = [];
-    if (homeOn && state.ui.showHome) {
-      legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
-      if (rows.some((r) => r.mortgage > 0)) legend.push(`<span class="item"><span class="key hatch"></span>Mortgage owed</span>`);
-    }
+    if (homeOn && state.ui.showEquity) legend.push(`<span class="item"><span class="key" style="background:var(--home)"></span>Home equity</span>`);
+    if (homeOn && state.ui.showDebt && rows.some((r) => r.mortgage > 0)) legend.push(`<span class="item"><span class="key hatch"></span>Mortgage owed</span>`);
     buildSeries(rows).forEach((sr) => legend.push(`<span class="item"><span class="key" style="background:${sr.color}"></span>${esc(sr.name)}</span>`));
     legend.push(`<span class="item"><span class="line-key"></span>FIRE number</span>`);
     if (retireAge !== null && state.settings.retireMode !== "never") legend.push(`<span class="item"><span class="vline-key"></span>Stop work</span>`);
@@ -878,7 +885,7 @@
     const { sim, retireAge, fireNum } = lastResult;
     const rows = sim.rows;
     const series = [];
-    if (sim.home && state.ui.showHome) series.push({ name: "Home equity", color: "var(--home)", values: rows.map((r) => Math.max(0, r.equity)) });
+    if (sim.home && state.ui.showEquity) series.push({ name: "Home equity", color: "var(--home)", values: rows.map((r) => Math.max(0, r.equity)) });
     series.push(...buildSeries(rows));
 
     const markers = [];
@@ -887,17 +894,19 @@
     if (sim.home && sim.home.boughtAge !== null) markers.push({ age: sim.home.boughtAge, label: `Buy home · ${ageStr(sim.home.boughtAge)}`, kind: "event" });
     if (sim.home && sim.home.paidOffAge !== null && sim.home.startLoan > 0) markers.push({ age: sim.home.paidOffAge, label: `Mortgage-free · ${ageStr(sim.home.paidOffAge)}`, kind: "event" });
 
-    const showHome = !!sim.home && state.ui.showHome;
+    const showEquity = !!sim.home && state.ui.showEquity;
+    const showDebt = !!sim.home && state.ui.showDebt;
     C.render($("#chart"), $("#tooltip"), {
       rows, series, basis: state.ui.basis, target: fireNum, markers,
-      debt: showHome && rows.some((r) => r.mortgage > 0) ? { name: "Mortgage owed", values: rows.map((r) => r.mortgage) } : null,
-      totalLabel: showHome ? "Net worth" : "Total",
+      debt: showDebt && rows.some((r) => r.mortgage > 0) ? { name: "Mortgage owed", values: rows.map((r) => r.mortgage) } : null,
+      // above zero is net worth only when equity is in the stack; otherwise it's just investments
+      totalLabel: showEquity ? "Net worth" : sim.home ? "Invested" : "Total",
       ranOutAge: never ? null : sim.ranOutAge,
       fmt, fmtShort,
       tooltipExtra: sim.home ? (i, k) => {
         const r = rows[i];
         const out = [];
-        if (!showHome && r.mortgage > 0) out.push(`<div class="t-row"><span>Mortgage owed</span><span class="n">${fmt(r.mortgage * k)}</span></div>`);
+        if (!showDebt && r.mortgage > 0) out.push(`<div class="t-row"><span>Mortgage owed</span><span class="n">${fmt(r.mortgage * k)}</span></div>`);
         if (r.mortgagePaid > 0) out.push(`<div class="t-note">Mortgage payments ${fmt(r.mortgagePaid * k)} in the year before</div>`);
         return out.join("");
       } : null,

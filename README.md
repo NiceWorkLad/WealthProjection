@@ -72,6 +72,8 @@ anything not in a group last.
 
 With a home included, the mortgage is drawn as a hatched band **below zero**, so the debt shrinks
 visibly as you pay it off. Everything above zero is net worth: investments plus home equity.
+Home equity and the mortgage have separate switches above the chart, so you can show either,
+both or neither. With equity off, the bands above zero are just your investments.
 
 ## Not modelled (yet)
 

@@ -152,7 +152,10 @@
         </div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
-          <label class="switch small" id="showHomeWrap"><input type="checkbox" id="showHome"> Show home &amp; mortgage</label>
+          <div class="home-toggles" id="showHomeWrap" role="group" aria-label="Home on the chart">
+            <label class="switch small"><input type="checkbox" id="showEquity"> Home equity</label>
+            <label class="switch small"><input type="checkbox" id="showDebt"> Mortgage owed</label>
+          </div>
         </div>
         <div id="chartWrap" class="chart-wrap">
           <svg id="chart" role="img" aria-label="Stacked area chart of projected wealth by account"></svg>

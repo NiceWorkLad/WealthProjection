@@ -149,3 +149,26 @@ test("home price grows until purchase", () => {
   const r = E.simulate([], { ...base, home }, null);
   close(r.home.price, 121000, 1);
 });
+
+test("mortgage by monthly payment: fixed payment, term follows", () => {
+  // £60,000 at 0% paid at £1,000/month → 5 years
+  const home = { enabled: true, price: 200000, loan: 60000, growth: 0, rate: 0, payMode: "payment", payment: 1000 };
+  const r = E.simulate([], { ...base, home }, null);
+  close(r.home.payment, 1000);
+  close(r.home.paidOffAge, 35, 0.01);
+  assert.equal(r.home.paymentTooLow, false);
+});
+
+test("a payment below the interest is flagged and never clears", () => {
+  const home = { enabled: true, price: 200000, loan: 100000, growth: 0, rate: 6, payMode: "payment", payment: 400 };
+  const r = E.simulate([], { ...base, home }, null);
+  assert.equal(r.home.paymentTooLow, true);
+  assert.equal(r.home.paidOffAge, null);
+  assert.ok(r.rows[10].mortgage > 100000);
+});
+
+test("term mode is unchanged by a stray payment value", () => {
+  const home = { enabled: true, price: 200000, loan: 200000, growth: 0, rate: 5, termYears: 25, payment: 50 };
+  const r = E.simulate([], { ...base, home }, null);
+  close(r.home.payment, 1169.18, 0.01);
+});

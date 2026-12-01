@@ -54,7 +54,7 @@
 
   const HOME_DEFAULTS = {
     enabled: false, buyAge: "", price: 250000, growth: 3, extraDeposit: 0,
-    loan: 0, rate: 4.5, termYears: 25, overpay: 0,
+    loan: 0, rate: 4.5, termYears: 25, overpay: 0, payMode: "term", payment: 0, lastBuyAge: "",
   };
 
   /** The made-up plan shown on first open and by "Load demo". */
@@ -188,6 +188,7 @@
     state.accounts = G.ordered(state.accounts, state.groups);
     renderOverview();
     renderAccounts();
+    renderDepositList();
     update();
   }
 
@@ -212,9 +213,22 @@
       inp.addEventListener("input", () => {
         edited();
         const h = state.settings.home;
+        const before = h[k];
         if (inp.type === "checkbox") h[k] = inp.checked;
         else if (OPTIONAL.has(k)) h[k] = inp.value;
         else h[k] = inp.value === "" ? 0 : parseFloat(inp.value);
+        if (k === "buyAge") {
+          if (!blank(h.buyAge)) h.lastBuyAge = h.buyAge;
+          // accounts paying the deposit cash out when you buy, so move them too
+          let moved = false;
+          for (const a of state.accounts) {
+            if (a.cashOutToHome && !blank(a.cashOutAge) && String(a.cashOutAge) === String(before) && !blank(h.buyAge)) {
+              a.cashOutAge = h.buyAge; moved = true;
+            }
+          }
+          if (moved) syncCardFields();
+        }
+        if (k === "enabled") renderDepositList();
         paintHomeMode();
         update();
       });
@@ -228,13 +242,91 @@
   function paintCurrency() {
     document.querySelectorAll(".cur").forEach((c) => { c.textContent = cur(); });
   }
+  const ownsNow = () => {
+    const h = state.settings.home;
+    return blank(h.buyAge) || +h.buyAge <= +state.settings.currentAge;
+  };
   function paintHomeMode() {
     const h = state.settings.home;
-    const ownsNow = blank(h.buyAge) || +h.buyAge <= +state.settings.currentAge;
+    const own = ownsNow();
     $("#homePanel").classList.toggle("on", !!h.enabled);
-    document.querySelectorAll('[data-when="buying"]').forEach((el) => { el.hidden = ownsNow; });
-    document.querySelectorAll('[data-when="owned"]').forEach((el) => { el.hidden = !ownsNow; });
-    $("[data-own-label]").firstChild.textContent = ownsNow ? "Value now " : "Price ";
+    document.querySelectorAll('#homePanel [data-when="buying"]').forEach((el) => { el.hidden = own; });
+    document.querySelectorAll('#homePanel [data-when="owned"]').forEach((el) => { el.hidden = !own; });
+    document.querySelectorAll("#homePanel [data-when-pay]").forEach((el) => { el.hidden = el.dataset.whenPay !== (h.payMode || "term"); });
+    $("[data-own-label]").firstChild.textContent = own ? "Value now " : "House price ";
+    $('[data-home-seg="mode"]').querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (own ? "own" : "buy"))));
+    $('[data-home-seg="payMode"]').querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (h.payMode || "term"))));
+  }
+
+  // Own now / buying, and term / payment switches
+  document.querySelectorAll("[data-home-seg]").forEach((seg) => seg.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-v]");
+    if (!b) return;
+    edited();
+    const h = state.settings.home;
+    if (seg.dataset.homeSeg === "mode") {
+      if (b.dataset.v === "own") {
+        if (!blank(h.buyAge)) h.lastBuyAge = h.buyAge;
+        h.buyAge = "";
+      } else if (ownsNow()) {
+        h.buyAge = !blank(h.lastBuyAge) && +h.lastBuyAge > +state.settings.currentAge ? h.lastBuyAge : (+state.settings.currentAge || 30) + 3;
+      }
+      $('[data-home="buyAge"]').value = h.buyAge;
+    } else {
+      h.payMode = b.dataset.v;
+      // switching to "I know my payment" with nothing typed: start from the current payment
+      if (h.payMode === "payment" && !(+h.payment > 0) && lastResult && lastResult.sim.home) {
+        h.payment = Math.round(lastResult.sim.home.payment) || 0;
+        $('[data-home="payment"]').value = h.payment || "";
+      }
+    }
+    renderDepositList();
+    paintHomeMode();
+    update();
+  }));
+
+  // ----- deposit checklist: which accounts pay the deposit
+  function renderDepositList() {
+    const ul = $("#depList");
+    if (!state.accounts.length) {
+      ul.innerHTML = `<li class="empty-li">Add an account (a Lifetime ISA, savings…) to put it towards the deposit.</li>`;
+      return;
+    }
+    ul.innerHTML = state.accounts.map((a) => `<li data-id="${a.id}">
+      <label><input type="checkbox" data-dep="${a.id}"><span class="key" style="background:var(--series-${a.slot})"></span>
+        <span class="txt" style="min-width:0;display:flex;flex-direction:column"><span class="nm"></span><span class="note"></span></span></label>
+      <span class="amt"></span></li>`).join("");
+  }
+  const paysDeposit = (a) => {
+    const h = state.settings.home;
+    return a.cashOutToHome && !blank(a.cashOutAge) && !blank(h.buyAge) && +a.cashOutAge <= +h.buyAge;
+  };
+  $("#depList").addEventListener("change", (ev) => {
+    const id = ev.target.dataset.dep;
+    if (!id) return;
+    const a = state.accounts.find((x) => x.id === +id);
+    const h = state.settings.home;
+    edited();
+    if (ev.target.checked) {
+      a.cashOutToHome = true;
+      a.cashOutAge = h.buyAge;
+      a.cashOutAmount = "";
+    } else {
+      a.cashOutToHome = false;
+      if (String(a.cashOutAge) === String(h.buyAge)) a.cashOutAge = "";
+    }
+    syncCardFields();
+    update();
+  });
+
+  /** Push cash-out values back into the open account cards without re-rendering them. */
+  function syncCardFields() {
+    for (const a of state.accounts) {
+      const card = document.querySelector(`.account[data-id="${a.id}"]`);
+      if (!card) continue;
+      for (const f of ["cashOutAge", "cashOutAmount"]) { const el = $(`[data-field="${f}"]`, card); if (el) el.value = a[f] ?? ""; }
+      const cb = $('[data-field="cashOutToHome"]', card); if (cb) cb.checked = !!a.cashOutToHome;
+    }
   }
 
   // ======================================================================
@@ -765,7 +857,8 @@
     confirmTwice(ev.currentTarget, "Click again to clear everything", clearAll);
   });
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-clear]")) clearAll();
+    if (ev.target.closest("[data-wizard]")) window.WealthWizard.open();
+    else if (ev.target.closest("[data-clear]")) clearAll();
     else if (ev.target.closest("[data-demo]")) loadDemo();
     else if (ev.target.closest("[data-add-first]")) {
       $("#addType").focus();
@@ -939,38 +1032,82 @@
   }
 
   function paintHome(sim, sc) {
-    const box = $("#homeSummary");
-    if (!sim.home) { box.innerHTML = ""; return; }
+    const head = $("#homeSummary");
+    const warn = $("#homeWarn");
+    if (!sim.home) { head.innerHTML = ""; warn.textContent = ""; return; }
     const h = sim.home;
+    const hs = state.settings.home;
     const rows = sim.rows;
-    const cells = [];
     const cell = (k, v, sub) => `<div class="cell"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}</div>`;
+    const warnings = [];
+
+    // deposit checklist: tick state, names and what each brings
+    const buyRow = h.boughtAge !== null ? rowAt(rows, h.boughtAge) : null;
+    state.accounts.forEach((a, i) => {
+      const li = document.querySelector(`#depList li[data-id="${a.id}"]`);
+      if (!li) return;
+      const on = paysDeposit(a);
+      // locked accounts can't pay a deposit (a pension at 33). A LISA can: a first home is its exception.
+      const buyAt = blank(hs.buyAge) ? null : +hs.buyAge;
+      const locked = buyAt !== null && !blank(a.accessAge) && +a.accessAge > buyAt && !(+a.earlyPenalty > 0);
+      $("input", li).checked = on;
+      $("input", li).disabled = locked && !on;
+      li.style.opacity = locked && !on ? ".55" : "";
+      $(".nm", li).textContent = a.name;
+      const ev = sim.events.find((e) => e.type === "cashout" && e.account === i && e.toHome);
+      let note = a.name.trim() === typeLabel(a) ? "" : typeLabel(a);
+      if (locked) note = `locked until ${a.accessAge}`;
+      let amt = "";
+      if (on && ev) {
+        const r = rowAt(rows, ev.age);
+        amt = fmt(ev.net * sc(r));
+        if (+a.cashOutAge < +hs.buyAge) note = `cashes out early, at ${a.cashOutAge}`;
+        if (!blank(a.cashOutAmount)) note = `${fmt(+a.cashOutAmount)} of it (set on the account)`;
+      } else if (buyRow) {
+        amt = `${fmt(buyRow.balances[i] * sc(buyRow))} by then`;
+      }
+      if (a.cashOutToHome && !on && !blank(a.cashOutAge)) note = `already set to cash out at ${a.cashOutAge}`;
+      $(".note", li).textContent = note;
+      li.querySelector(".amt").textContent = amt;
+      li.querySelector(".amt").style.color = on ? "var(--fg)" : "var(--muted)";
+    });
+
     if (!h.owned) {
-      box.innerHTML = `<div class="warn">Buying age is after your plan-until age, so the home is never bought.</div>`;
+      head.innerHTML = "";
+      warn.textContent = "Buying age is after your plan-until age, so the home is never bought.";
       return;
     }
+
+    const over = +hs.overpay || 0;
+    const payTxt = fmt(h.payment + over);
+    const paySub = over > 0 ? `${fmt(h.payment)} + ${fmt(over)} overpaid` : hs.payMode === "payment" ? "as you entered it" : `over ${hs.termYears} years`;
+    let more = [];
     if (h.boughtAge !== null) {
-      const r = rowAt(rows, h.boughtAge);
-      const k = sc(r);
-      const fromAccounts = sim.events.filter((e) => e.type === "cashout" && e.toHome && e.age <= h.boughtAge + 1e-6)
-        .reduce((sum, e) => sum + e.net, 0);
+      const k = sc(buyRow);
+      const fromAccounts = sim.events.filter((e) => e.type === "cashout" && e.toHome && e.age <= h.boughtAge + 1e-6).reduce((sum, e) => sum + e.net, 0);
       const pct = h.price > 0 ? Math.round((h.deposit / h.price) * 100) : 0;
-      cells.push(cell(`Price at ${ageStr(h.boughtAge)}`, fmt(h.price * k)));
-      cells.push(cell("Deposit", fmt(h.deposit * k), `${pct}% · ${fmt(fromAccounts * k)} from accounts`));
-      cells.push(cell("Mortgage", fmt(h.startLoan * k)));
+      head.innerHTML =
+        cell(`House price at ${ageStr(h.boughtAge)}`, fmt(h.price * k), `${fmt(+hs.price || 0)} today, +${hs.growth}%/yr`) +
+        cell("Deposit", fmt(h.deposit * k), `${pct}% of the price`) +
+        cell("Monthly payment", payTxt, paySub);
+      more.push(`Mortgage <b>${esc(fmt(h.startLoan * k))}</b>`);
+      $("#depTotal").innerHTML = `Deposit at ${esc(ageStr(h.boughtAge))}<b>${esc(fmt(h.deposit * k))}</b>${esc(fmt(fromAccounts * k))} from accounts + ${esc(fmt((h.deposit - fromAccounts) * k))} cash`;
+      if (h.price > 0 && h.deposit / h.price < 0.05) warnings.push("The deposit is under 5% of the price, so most lenders won't offer a mortgage. Tick more accounts, add cash, or buy later.");
     } else {
-      cells.push(cell("Home equity now", fmt(rows[0].equity)));
-      cells.push(cell("Mortgage left", fmt(h.startLoan)));
+      head.innerHTML =
+        cell("Value now", fmt(rows[0].homeValue), `+${hs.growth}%/yr`) +
+        cell("Equity now", fmt(rows[0].equity), `${fmt(h.startLoan)} still owed`) +
+        cell("Monthly payment", payTxt, paySub);
     }
-    const over = +state.settings.home.overpay || 0;
-    cells.push(cell("Monthly payment", fmt(h.payment + over), over > 0 ? `${fmt(h.payment)} + ${fmt(over)} overpaid` : "fixed, not inflation-adjusted"));
-    cells.push(cell("Mortgage-free at", h.paidOffAge !== null ? `Age ${ageStr(h.paidOffAge)}` : "—", h.paidOffAge === null ? `not by ${sim.settings.endAge}` : ""));
-    cells.push(cell("Interest paid", fmt(h.interestPaid), "in future money"));
-    let warn = "";
-    if (h.boughtAge !== null && h.price > 0 && h.deposit / h.price < 0.05) {
-      warn = `<div class="warn">Deposit is under 5% of the price, so most lenders won't offer a mortgage. Put more towards the home or buy later.</div>`;
+    if (h.startLoan > 0) {
+      more.push(h.paidOffAge !== null ? `Mortgage-free at <b>${esc(ageStr(h.paidOffAge))}</b>` : `<b>Not paid off</b> by ${esc(sim.settings.endAge)}`);
+      more.push(`Interest paid <b>${esc(fmt(h.interestPaid))}</b> <span>(future money)</span>`);
+    } else {
+      more.push("<b>No mortgage</b>");
     }
-    box.innerHTML = cells.join("") + warn;
+    if (h.paymentTooLow) warnings.push(`${fmt(h.payment)} a month doesn't cover the interest, so the mortgage would never shrink. Raise the payment or switch to setting the term.`);
+    head.insertAdjacentHTML("beforeend", `<div class="more">${more.map((m) => `<span>${m}</span>`).join("")}</div>`);
+    warn.textContent = warnings.join(" ");
   }
 
   function drawChart() {
@@ -1048,6 +1185,26 @@
     paintCurrency();
     paintHomeMode();
   }
+
+  // ---------- bridge for the walkthrough (js/wizard.js) ----------
+  window.WealthApp = {
+    state: () => state,
+    fmt,
+    currency: cur,
+    hasOwnPlan: () => !state.demo && !isEmpty(),
+    exportPlan: () => $("#exportBtn").click(),
+    commitPlan(accounts, settings) {
+      const next = emptyState();
+      next.settings = { ...next.settings, ...settings, home: { ...HOME_DEFAULTS, ...settings.home } };
+      nextId = 1;
+      next.accounts = accounts.map((a) => makeAccount(a.type, { ...a }));
+      G.assignSlots(next.accounts);
+      state = next;
+      boot();
+      setStatus("Plan built from the walkthrough. Fine-tune anything below.");
+      window.scrollTo({ top: 0 });
+    },
+  };
 
   bindSettings();
   boot();

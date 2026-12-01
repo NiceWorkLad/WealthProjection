@@ -83,6 +83,10 @@
       loan: Math.max(0, num(h.loan)), // outstanding mortgage, when already owned
       rate: Math.max(0, num(h.rate, 4.5)),
       termYears: Math.max(1, num(h.termYears, 25)),
+      // "term": payment worked out from the term. "payment": you give the monthly payment
+      // (fixed, as on your statement) and the term is however long it takes.
+      payMode: h.payMode === "payment" ? "payment" : "term",
+      payment: Math.max(0, num(h.payment)),
       overpay: Math.max(0, num(h.overpay)),
     };
   }
@@ -99,6 +103,12 @@
       otherIncomeAge: optNum(s.otherIncomeAge),
       home: normaliseHome(s.home),
     };
+  }
+
+  /** Monthly payment for a home: the one you gave, or the standard one for the term. */
+  function homePayment(H, loan) {
+    if (loan <= 0) return 0;
+    return H.payMode === "payment" ? H.payment : mortgagePayment(loan, H.rate, H.termYears);
   }
 
   /** Standard repayment-mortgage monthly payment. */
@@ -148,7 +158,7 @@
       home.value = H.price;
       home.loan = H.loan;
       home.startLoan = H.loan;
-      home.payment = mortgagePayment(H.loan, H.rate, H.termYears);
+      home.payment = homePayment(H, H.loan);
       home.boughtAge = null; // already owned
       if (H.loan <= 0) home.paidOffAge = s.currentAge;
     }
@@ -240,7 +250,7 @@
         home.deposit = Math.min(deposit, price);
         home.loan = Math.max(0, price - deposit);
         home.startLoan = home.loan;
-        home.payment = mortgagePayment(home.loan, H.rate, H.termYears);
+        home.payment = homePayment(H, home.loan);
         home.boughtAge = age;
         if (home.loan <= 0) home.paidOffAge = age;
         const spare = deposit - home.deposit;
@@ -328,6 +338,8 @@
       deposit: home.deposit,
       startLoan: home.startLoan,
       payment: home.payment,
+      // a payment that doesn't cover the first month's interest never clears the loan
+      paymentTooLow: home.startLoan > 0 && home.payment <= home.startLoan * (H.rate / 100 / 12) + 1e-9,
       paidOffAge: home.paidOffAge,
       interestPaid: home.interestPaid,
       pendingDeposit: home.owned ? 0 : home.depositPool,

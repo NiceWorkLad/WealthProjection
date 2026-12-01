@@ -17,6 +17,7 @@
         <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1></div>
         <span class="sub" id="brandSub">Every account compounding on its own terms · saved in this browser only</span>
       </div>
+      <button type="button" class="btn primary" id="wizardBtn" data-wizard><svg data-icon="presentation"></svg><span>Walk me through</span></button>
       <button type="button" class="btn" id="demoBtn"><svg data-icon="sparkles"></svg><span>Load demo</span></button>
       <button type="button" class="btn" id="clearBtn"><svg data-icon="eraser"></svg><span>Clear</span></button>
       <label class="btn" for="importFile" tabindex="0" id="importLabel" title="Import a saved plan (.json)"><svg data-icon="upload"></svg><span class="lbl">Import</span></label>
@@ -102,34 +103,66 @@
           <label class="switch"><input type="checkbox" data-home="enabled"> Include a home</label>
         </div>
         <div class="home-body">
-          <div class="grid4">
-            <label class="field">Buy at age <small>blank = own it now</small>
-              <input type="number" data-home="buyAge" min="16" max="100" step="1" placeholder="own now">
-            </label>
-            <label class="field" data-own-label>Price <small>today's money</small>
-              <span class="money"><span class="cur"></span><input type="number" data-home="price" min="0" step="1000"></span>
-            </label>
-            <label class="field">House prices % / yr
-              <input type="number" data-home="growth" step="0.1">
-            </label>
-            <label class="field" data-when="buying">Extra deposit <small>cash not in accounts</small>
-              <span class="money"><span class="cur"></span><input type="number" data-home="extraDeposit" min="0" step="500"></span>
-            </label>
-            <label class="field" data-when="owned">Mortgage left
-              <span class="money"><span class="cur"></span><input type="number" data-home="loan" min="0" step="1000"></span>
-            </label>
-            <label class="field">Mortgage rate %
-              <input type="number" data-home="rate" min="0" step="0.05">
-            </label>
-            <label class="field">Term (years)
-              <input type="number" data-home="termYears" min="1" max="40" step="1">
-            </label>
-            <label class="field">Overpay / month
-              <span class="money"><span class="cur"></span><input type="number" data-home="overpay" min="0" step="25"></span>
-            </label>
+          <div id="homeSummary" class="home-headline"></div>
+
+          <div class="seg seg-wide" role="group" aria-label="Do you own the home already?" data-home-seg="mode">
+            <button type="button" data-v="buy" aria-pressed="false">I'm buying one</button>
+            <button type="button" data-v="own" aria-pressed="false">I own one now</button>
           </div>
-          <div id="homeSummary" class="summary"></div>
-          <p class="hint">Mortgage payments come from your salary while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number. To put an account towards the deposit, set its <em>Cash out</em> age to your buying age and tick <em>Towards home</em>.</p>
+
+          <section class="home-sec">
+            <h3 class="cap"><span class="n">1</span>The house</h3>
+            <div class="grid4">
+              <label class="field" data-when="buying">Buy at age
+                <input type="number" data-home="buyAge" min="16" max="100" step="1">
+              </label>
+              <label class="field span2" data-own-label>House price <small>today's money</small>
+                <span class="money"><span class="cur"></span><input type="number" data-home="price" min="0" step="1000"></span>
+              </label>
+              <label class="field">House prices % / yr
+                <input type="number" data-home="growth" step="0.1">
+              </label>
+            </div>
+          </section>
+
+          <section class="home-sec" data-when="buying">
+            <h3 class="cap"><span class="n">2</span>Deposit</h3>
+            <p class="hint">Tick the accounts you'll empty to pay the deposit. They're cashed out when you buy.</p>
+            <ul class="dep-list" id="depList"></ul>
+            <div class="grid4">
+              <label class="field span2">Plus cash from elsewhere <small>today's money</small>
+                <span class="money"><span class="cur"></span><input type="number" data-home="extraDeposit" min="0" step="500"></span>
+              </label>
+              <div class="dep-total span2" id="depTotal"></div>
+            </div>
+          </section>
+
+          <section class="home-sec">
+            <h3 class="cap"><span class="n" data-when="buying">3</span><span class="n" data-when="owned">2</span>Mortgage</h3>
+            <div class="seg" role="group" aria-label="Work the mortgage out from" data-home-seg="payMode">
+              <button type="button" data-v="term" aria-pressed="false">Set the term</button>
+              <button type="button" data-v="payment" aria-pressed="false">I know my monthly payment</button>
+            </div>
+            <div class="grid4" style="margin-top:12px">
+              <label class="field" data-when="owned">Mortgage left
+                <span class="money"><span class="cur"></span><input type="number" data-home="loan" min="0" step="1000"></span>
+              </label>
+              <label class="field">Interest rate %
+                <input type="number" data-home="rate" min="0" step="0.05">
+              </label>
+              <label class="field" data-when-pay="term">Term (years)
+                <input type="number" data-home="termYears" min="1" max="40" step="1">
+              </label>
+              <label class="field" data-when-pay="payment">Monthly payment
+                <span class="money"><span class="cur"></span><input type="number" data-home="payment" min="0" step="10"></span>
+              </label>
+              <label class="field">Overpay / month
+                <span class="money"><span class="cur"></span><input type="number" data-home="overpay" min="0" step="25"></span>
+              </label>
+            </div>
+          </section>
+          <div id="homeWarn"></div>
+          <p class="hint" style="margin-top:12px">Mortgage payments come from your salary while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number.</p>
         </div>
       </section>
     </aside>
@@ -140,14 +173,15 @@
         <span class="demo-stripe" aria-hidden="true"></span>
         <span class="demo-chip">Demo</span>
         <p><b>You're looking at a made-up plan.</b> Change anything to make it yours, or clear it and start from scratch.</p>
-        <div class="btns"><button type="button" class="btn primary sm" data-clear><svg data-icon="eraser"></svg>Clear and start my own</button></div>
+        <div class="btns"><button type="button" class="btn primary sm" data-wizard><svg data-icon="presentation"></svg>Build my own, step by step</button><button type="button" class="btn sm" data-clear><svg data-icon="eraser"></svg>Clear</button></div>
       </div>
       <div class="empty" id="emptyState" hidden>
         <svg data-icon="wallet" class="big"></svg>
-        <b>Add your first account</b>
-        <p>Pick a type in the Overview and press <strong>Add account</strong>: an ISA, a pension, savings, anything with its own growth rate. Or load the demo to see a finished plan.</p>
+        <b>Start your plan</b>
+        <p>The walkthrough asks a few quick questions, one at a time, and builds the plan for you. Or add accounts yourself in the Overview, or load the demo to see a finished plan.</p>
         <div class="btns">
-          <button type="button" class="btn primary" data-add-first><svg data-icon="plus"></svg>Add an account</button>
+          <button type="button" class="btn primary" data-wizard><svg data-icon="presentation"></svg>Walk me through it</button>
+          <button type="button" class="btn" data-add-first><svg data-icon="plus"></svg>Add an account</button>
           <button type="button" class="btn" data-demo><svg data-icon="sparkles"></svg>Load demo</button>
         </div>
       </div>
@@ -266,5 +300,6 @@
   <script src="js/groups.js"></script>
   <script src="js/chart.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/wizard.js"></script>
 </body>
 </html>

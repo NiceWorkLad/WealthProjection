@@ -27,30 +27,18 @@ Each account has:
 
 ### Home & mortgage
 
-Optional. Either you own it now (value + mortgage left) or you buy at an age, at a price given in
-today's money that grows with house prices until then. The deposit is every account cashed out
-"towards home" by then, plus any extra cash. The mortgage is a standard repayment mortgage
-(rate, term, monthly overpayments). Payments come from salary while working and from savings once
-retired, so an outstanding mortgage pushes your retirement later. Home equity counts towards net
-worth and shows as its own band on the chart, but it isn't counted towards the FIRE number.
+Optional. The panel leads with the three numbers that matter: **house price**, **deposit** and
+**monthly payment**, then the mortgage, the age you're mortgage-free and the interest paid.
 
-Presets fill in sensible UK defaults: S&S ISA, Lifetime ISA, workplace pension, SIPP, GIA,
-cash, crypto, property equity, and custom. Everything is editable.
+- **I'm buying one**: buying age, price in today's money (rising with house prices until then), the
+  accounts that pay the deposit (tick them; they're cashed out when you buy, and a Lifetime ISA is
+  allowed even though it's otherwise locked), plus any cash from elsewhere.
+- **I own one now**: value now and mortgage left.
+- **Mortgage**: either set the term (the payment is worked out), or enter the monthly payment you
+  already pay (the term is however long it takes). Overpayments shorten it.
 
-Global settings: current age, plan-until age, retirement spending (today's money), safe
-withdrawal rate, inflation, other income such as the State Pension from a given age.
-
-## What it tells you
-
-- **FIRE number**: spending ÷ SWR, and the age your total wealth reaches it.
-- **Earliest you can stop**: the earliest age where, stopping contributions and withdrawing
-  your (inflation-adjusted) spending, the money never runs short before your plan-until age.
-  Locked accounts and other income are taken into account. This is usually a more useful answer than the FIRE number
-  when a lot of your money sits in pensions.
-- Or pick a **fixed** age and see whether it works, and where it runs short (a bridging gap before pensions unlock is flagged).
-- A stacked chart per account (today's or future money) with a hover breakdown, plus a year-by-year table.
-
-Drawdown takes from accounts **top to bottom** of the list, skipping anything locked, so the order is your withdrawal strategy.
+Payments come from salary while working and from savings once retired, so an outstanding mortgage
+pushes your retirement later. Home equity counts towards net worth but not the FIRE number.
 
 ### Overview & groups
 
@@ -78,6 +66,16 @@ both or neither. With equity off, the bands above zero are just your investments
 ## Not modelled (yet)
 
 Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
+
+## Walkthrough
+
+**Walk me through** (in the toolbar, the demo band and the empty page) opens a full-screen,
+one-question-per-page guide, like a short quiz: your age and how long the plan should last, what you'll
+spend, other income such as the State Pension, which accounts you have, then a page for each one,
+your home (buying: when, price, what pays the deposit, the mortgage; owned: value, mortgage left,
+monthly payment) and when you'd like to stop working. Answers are lettered, so A, B, C pick them and
+Enter moves on. The last page shows your result, and **See my plan** turns it into a normal plan you can
+fine-tune. Close it any time: it picks up where you left off.
 
 ## Demo and clearing
 
@@ -118,6 +116,7 @@ python3 -m http.server   # or just open index.html
 - `js/engine.js`: pure projection maths (works in Node and the browser)
 - `js/icons.js`: the few Lucide icons used, embedded
 - `fonts/`: Atkinson Hyperlegible (SIL OFL) and the Lucide licence (ISC)
+- `js/wizard.js`: the step-by-step walkthrough
 - `js/groups.js`: ordering, grouping and colour-swap helpers (pure, tested)
 - `js/chart.js`: SVG stacked area chart with a debt band below zero
 - `js/app.js`: UI state, inputs, persistence

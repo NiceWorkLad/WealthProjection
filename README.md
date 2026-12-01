@@ -79,6 +79,19 @@ both or neither. With equity off, the bands above zero are just your investments
 
 Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
 
+## Demo and clearing
+
+The first time you open it, a made-up **demo plan** is shown, marked with a striped DEMO band.
+Change anything and it becomes your plan. **Load demo** brings the example back (it asks first if
+you have your own plan), and **Clear** wipes everything for a clean start (also asks first).
+
+## Look
+
+Styled to match [Service Sheets](https://github.com/NiceWorkLad/ServiceSheets): a white toolbar over a
+grey desk, square corners, ink-outlined buttons, small uppercase labels and one red accent, set in
+Atkinson Hyperlegible. Light and dark follow the system setting. Chart colours are the only other
+colours: they're checked for colour-blind separation.
+
 ## Data
 
 Saved in your browser's localStorage. Use **Export** / **Import** to move it between devices as JSON.
@@ -103,6 +116,8 @@ python3 -m http.server   # or just open index.html
 ```
 
 - `js/engine.js`: pure projection maths (works in Node and the browser)
+- `js/icons.js`: the few Lucide icons used, embedded
+- `fonts/`: Atkinson Hyperlegible (SIL OFL) and the Lucide licence (ISC)
 - `js/groups.js`: ordering, grouping and colour-swap helpers (pure, tested)
 - `js/chart.js`: SVG stacked area chart with a debt band below zero
 - `js/app.js`: UI state, inputs, persistence

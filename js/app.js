@@ -4,6 +4,10 @@
   const E = window.WealthEngine;
   const C = window.WealthChart;
   const G = window.WealthGroups;
+  const I = window.WealthIcons;
+  const ico = I.ico;
+  I.hydrate(document);
+  I.hydrate(document.getElementById("accountTpl").content);
   const STORE_KEY = "wealthprojection:v1";
   const MAX_ACCOUNTS = 8; // one fixed colour slot each
   const MAX_GROUPS = 8;
@@ -53,7 +57,8 @@
     loan: 0, rate: 4.5, termYears: 25, overpay: 0,
   };
 
-  function defaultState() {
+  /** The made-up plan shown on first open and by "Load demo". */
+  function demoState() {
     nextId = 1;
     const groups = [
       { id: "g1", name: "Investing", slot: 1, collapsed: false },
@@ -77,15 +82,34 @@
       accounts: G.ordered(accounts, groups),
       groups,
       ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts" },
+      demo: true,
     };
   }
+
+  /** A clean slate: sensible "You" defaults, no accounts, no groups, no home. */
+  function emptyState() {
+    nextId = 1;
+    return {
+      settings: {
+        currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
+        currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67,
+        retireMode: "auto", retireAge: 55,
+        home: { ...HOME_DEFAULTS },
+      },
+      accounts: [],
+      groups: [],
+      ui: { basis: "real", view: "chart", showEquity: true, showDebt: true, chartBy: "accounts" },
+      demo: false,
+    };
+  }
+  const isEmpty = () => state.accounts.length === 0 && state.groups.length === 0 && !state.settings.home.enabled;
 
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) return sanitise(JSON.parse(raw));
     } catch (_) { /* storage unavailable or corrupt — fall back */ }
-    return defaultState();
+    return demoState(); // first visit: show the demo
   }
 
   function save() {
@@ -93,7 +117,7 @@
   }
 
   function sanitise(obj) {
-    const d = defaultState();
+    const d = demoState();
     if (!obj || typeof obj !== "object" || !Array.isArray(obj.accounts)) throw new Error("Not a WealthProjection file");
     const settings = { ...d.settings };
     for (const k in d.settings) if (obj.settings && obj.settings[k] !== undefined) settings[k] = obj.settings[k];
@@ -129,10 +153,19 @@
       if (obj.ui.showDebt === undefined) ui.showDebt = obj.ui.showHome;
     }
     delete ui.showHome;
-    return { settings, accounts: G.ordered(accounts, groups), groups, ui };
+    return { settings, accounts: G.ordered(accounts, groups), groups, ui, demo: obj.demo === true };
   }
 
-  let state = load();
+  let state = null;
+  state = load();
+
+  // The first real change turns the demo into the user's own plan.
+  function edited() {
+    if (!state.demo) return;
+    state.demo = false;
+    paintDemo();
+    setStatus("This is your plan now. It's saved in this browser.");
+  }
 
   // ---------- formatting ----------
   const cur = () => state.settings.currency;
@@ -150,7 +183,8 @@
   const groupOf = (a) => state.groups.find((g) => g.id === a.groupId) || null;
 
   // After anything that changes order, groups or colours
-  function restructure() {
+  function restructure(isEdit = true) {
+    if (isEdit) edited();
     state.accounts = G.ordered(state.accounts, state.groups);
     renderOverview();
     renderAccounts();
@@ -162,6 +196,7 @@
     document.querySelectorAll("[data-setting]").forEach((inp) => {
       const k = inp.dataset.setting;
       inp.addEventListener("input", () => {
+        edited();
         state.settings[k] = inp.tagName === "SELECT" || OPTIONAL.has(k) ? inp.value : inp.value === "" ? "" : parseFloat(inp.value);
         if (k === "currency") paintCurrency();
         if (k === "retireAge") { state.settings.retireMode = "fixed"; syncRetireRadios(); }
@@ -170,11 +205,12 @@
       });
     });
     document.querySelectorAll('input[name="retireMode"]').forEach((r) => {
-      r.addEventListener("change", () => { state.settings.retireMode = r.value; update(); });
+      r.addEventListener("change", () => { edited(); state.settings.retireMode = r.value; update(); });
     });
     document.querySelectorAll("[data-home]").forEach((inp) => {
       const k = inp.dataset.home;
       inp.addEventListener("input", () => {
+        edited();
         const h = state.settings.home;
         if (inp.type === "checkbox") h[k] = inp.checked;
         else if (OPTIONAL.has(k)) h[k] = inp.value;
@@ -216,14 +252,14 @@
         const gi = state.groups.indexOf(group);
         html.push(`<section class="ov-group${group.collapsed ? " collapsed" : ""}" data-gid="${esc(group.id)}">
           <div class="ov-ghead">
-            <button type="button" class="icon caret" data-gact="collapse" aria-label="${group.collapsed ? "Expand" : "Collapse"} group" aria-expanded="${!group.collapsed}" style="transform:rotate(${group.collapsed ? 0 : 90}deg)">▸</button>
+            <button type="button" class="icon caret" data-gact="collapse" aria-label="${group.collapsed ? "Expand" : "Collapse"} group" aria-expanded="${!group.collapsed}">${ico("chevron-right").replace("<svg", `<svg style="transform:rotate(${group.collapsed ? 0 : 90}deg)"`)}</button>
             <button type="button" class="dot sq" style="--dot:var(--series-${group.slot})" data-colour="group" aria-label="Group colour"></button>
             <input class="ov-gname" value="${esc(group.name)}" aria-label="Group name" maxlength="40">
             <span class="ov-gsum"></span>
             <span class="ov-tools">
-              <button type="button" class="icon" data-gact="up" aria-label="Move group up" ${gi === 0 ? "disabled" : ""}>↑</button>
-              <button type="button" class="icon" data-gact="down" aria-label="Move group down" ${gi === state.groups.length - 1 ? "disabled" : ""}>↓</button>
-              <button type="button" class="icon danger" data-gact="remove" aria-label="Delete group (keeps its accounts)" title="Delete group (keeps its accounts)">✕</button>
+              <button type="button" class="icon" data-gact="up" aria-label="Move group up" ${gi === 0 ? "disabled" : ""}>${ico("arrow-up")}</button>
+              <button type="button" class="icon" data-gact="down" aria-label="Move group down" ${gi === state.groups.length - 1 ? "disabled" : ""}>${ico("arrow-down")}</button>
+              <button type="button" class="icon danger" data-gact="remove" aria-label="Delete group (keeps its accounts)" title="Delete group (keeps its accounts)">${ico("x")}</button>
             </span>
           </div>`);
       } else {
@@ -233,15 +269,15 @@
       html.push(`<ul class="ov-list" data-gid="${group ? esc(group.id) : ""}">`);
       for (const a of accounts) {
         html.push(`<li class="ov-row" draggable="true" data-id="${a.id}">
-          <span class="grip" aria-hidden="true" title="Drag to move">⋮⋮</span>
+          <span class="grip" aria-hidden="true" title="Drag to move">${ico("grip-vertical")}</span>
           <span class="ov-acc">
             <button type="button" class="dot" style="--dot:var(--series-${a.slot})" data-colour="account" aria-label="Colour for ${esc(a.name)}"></button>
             <span class="txt"><button type="button" class="ov-name" data-act="edit"></button><span class="ov-meta"></span></span>
           </span>
           <span class="num n-bal"></span><span class="num n-mon"></span><span class="num n-gro"></span><span class="num n-at"></span>
           <span class="ov-tools">
-            <button type="button" class="icon" data-act="nudge-up" aria-label="Move up">↑</button>
-            <button type="button" class="icon" data-act="nudge-down" aria-label="Move down">↓</button>
+            <button type="button" class="icon" data-act="nudge-up" aria-label="Move up">${ico("arrow-up")}</button>
+            <button type="button" class="icon" data-act="nudge-down" aria-label="Move down">${ico("arrow-down")}</button>
           </span>
         </li>`);
       }
@@ -250,7 +286,7 @@
       }
       html.push(`</ul></section>`);
     });
-    if (!state.accounts.length && !hasGroups) html.push(`<div class="ov-empty">No accounts yet. Add one above.</div>`);
+    if (!state.accounts.length && !hasGroups) html.push(`<div class="ov-empty">No accounts yet. Pick a type above and press Add account.</div>`);
     ov.innerHTML = html.join("");
 
     // first/last nudge buttons
@@ -322,7 +358,7 @@
       const gid = gbtn.closest(".ov-group").dataset.gid;
       const g = state.groups.find((x) => x.id === gid);
       const act = gbtn.dataset.gact;
-      if (act === "collapse") g.collapsed = !g.collapsed;
+      if (act === "collapse") { g.collapsed = !g.collapsed; restructure(false); return; }
       if (act === "up") state.groups = G.moveGroup(state.groups, gid, -1);
       if (act === "down") state.groups = G.moveGroup(state.groups, gid, +1);
       if (act === "remove") {
@@ -347,6 +383,7 @@
   // --- overview: group renaming (no re-render while typing)
   ov.addEventListener("input", (ev) => {
     if (!ev.target.classList.contains("ov-gname")) return;
+    edited();
     const g = state.groups.find((x) => x.id === ev.target.closest(".ov-group").dataset.gid);
     g.name = ev.target.value;
     document.querySelectorAll(`.acc-group option[value="${CSS.escape(g.id)}"]`).forEach((o) => { o.textContent = g.name || "Group"; });
@@ -569,7 +606,7 @@
 
   function paintExpandAll() {
     const anyClosed = state.accounts.some((a) => !a.open);
-    $("#expandAllBtn").textContent = anyClosed ? "Open all" : "Close all";
+    $("#expandAllBtn span").textContent = anyClosed ? "Open all" : "Close all";
     $("#expandAllBtn").hidden = !state.accounts.length;
   }
   $("#expandAllBtn").addEventListener("click", () => {
@@ -610,6 +647,7 @@
     if (!f || f === "type" || f === "groupId") return;
     const [, a] = findAcc(inp);
     if (!a) return;
+    edited();
     if (inp.type === "checkbox") a[f] = inp.checked;
     else if (f === "name") a[f] = inp.value;
     else if (OPTIONAL.has(f)) a[f] = inp.value;
@@ -629,6 +667,7 @@
       return;
     }
     if (f !== "type") return;
+    edited();
     const oldLabel = typeLabel(a);
     const fresh = makeAccount(ev.target.value);
     nextId--; // makeAccount consumed an id we don't need
@@ -674,24 +713,75 @@
     try {
       state = sanitise(JSON.parse(await file.text()));
       boot();
+      setStatus(`Imported ${file.name}.`);
     } catch (err) {
-      showBanner("Couldn't import that file: " + err.message);
+      setStatus("Couldn't import that file: " + err.message, true);
     }
   });
-  // Two-click reset (no confirm() — it's blocked in sandboxed frames)
-  let resetTimer = null;
-  $("#resetBtn").addEventListener("click", (ev) => {
-    const btn = ev.currentTarget;
-    if (!resetTimer) {
-      btn.textContent = "Click again to reset";
-      resetTimer = setTimeout(() => { btn.textContent = "Reset"; resetTimer = null; }, 3000);
+  // ---------- demo / clear ----------
+  function setStatus(msg, err) {
+    const el = $("#status");
+    el.textContent = msg || "";
+    el.classList.toggle("err", !!err);
+  }
+
+  // Two-click confirm (no confirm(): it's blocked in sandboxed frames, and this is quicker)
+  const armed = new Map();
+  function confirmTwice(btn, askLabel, action) {
+    const label = btn.querySelector("span") || btn;
+    if (armed.has(btn)) {
+      clearTimeout(armed.get(btn).t);
+      label.textContent = armed.get(btn).text;
+      btn.classList.remove("confirm");
+      armed.delete(btn);
+      action();
       return;
     }
-    clearTimeout(resetTimer); resetTimer = null;
-    btn.textContent = "Reset";
-    state = defaultState();
+    const text = label.textContent;
+    label.textContent = askLabel;
+    btn.classList.add("confirm");
+    armed.set(btn, { text, t: setTimeout(() => { label.textContent = text; btn.classList.remove("confirm"); armed.delete(btn); }, 3500) });
+  }
+
+  function loadDemo() {
+    state = demoState();
     boot();
+    setStatus("Demo loaded: a made-up plan. Change anything to make it yours.");
+  }
+  function clearAll() {
+    state = emptyState();
+    boot();
+    setStatus("Cleared. Add your first account to start.");
+    $("#addType").focus();
+  }
+
+  $("#demoBtn").addEventListener("click", (ev) => {
+    if (state.demo || isEmpty()) return loadDemo();
+    confirmTwice(ev.currentTarget, "Replace my plan with the demo?", loadDemo);
   });
+  $("#clearBtn").addEventListener("click", (ev) => {
+    if (isEmpty()) return setStatus("Already clear.");
+    if (state.demo) return clearAll(); // nothing of yours to lose
+    confirmTwice(ev.currentTarget, "Click again to clear everything", clearAll);
+  });
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-clear]")) clearAll();
+    else if (ev.target.closest("[data-demo]")) loadDemo();
+    else if (ev.target.closest("[data-add-first]")) {
+      $("#addType").focus();
+      $("#addBtn").click();
+    }
+  });
+  $("#importLabel").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); $("#importFile").click(); }
+  });
+
+  function paintDemo() {
+    $("#demoBand").hidden = !state.demo;
+    $("#brandSub").textContent = state.demo
+      ? "Showing the demo · clear it to start your own"
+      : "Every account compounding on its own terms · saved in this browser only";
+  }
 
   document.querySelectorAll("[data-basis]").forEach((b) => b.addEventListener("click", () => { state.ui.basis = b.dataset.basis; update(); }));
   document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { state.ui.view = b.dataset.view; update(); }));
@@ -701,8 +791,6 @@
   // Results
   // ======================================================================
   let lastResult = null;
-  let pendingBanner = null;
-  function showBanner(msg) { pendingBanner = msg; update(); }
 
   function compute() {
     const s = state.settings;
@@ -765,6 +853,12 @@
     // nothing to show for the mortgage if there never is one
     $("#showDebt").closest("label").hidden = !rows.some((r) => r.mortgage > 0);
 
+    paintDemo();
+    const empty = state.accounts.length === 0;
+    $("#emptyState").hidden = !empty;
+    $("#tiles").hidden = empty;
+    $("#chartPanel").hidden = empty;
+
     // ----- tiles
     const now = rows[0];
     const tiles = [];
@@ -787,7 +881,6 @@
     tiles.push(tile(`Invested at ${ageStr(at.age)}`, fmt(at.total * sc(at)), `${fmt(at.accessible * sc(at))} accessible then`));
 
     const banners = [];
-    if (pendingBanner) { banners.push(pendingBanner); pendingBanner = null; }
     const shortRows = rows.filter((r) => r.shortfall > 0);
     if (shortRows.length && state.settings.retireMode !== "never") {
       const from = Math.floor(sim.ranOutAge), to = Math.floor(shortRows[shortRows.length - 1].age);
@@ -795,7 +888,7 @@
         ? `Money runs short between ages ${from} and ${to}: the accounts you can reach run dry before locked ones open. Move contributions into accounts you can reach sooner, or stop later.`
         : `Money runs out around age ${from}. Spend less, pay in more, or stop work later.`);
     }
-    $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${esc(b)}</div>`).join("");
+    $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${ico("info")}<span>${esc(b)}</span></div>`).join("");
 
     paintOverview(sim, refAge, sc);
     paintAccountResults(sim, refAge, sc);
@@ -943,7 +1036,7 @@
   // ---------- boot ----------
   function boot() {
     bindValues();
-    restructure();
+    restructure(false);
   }
   function bindValues() {
     document.querySelectorAll("[data-setting]").forEach((inp) => { inp.value = state.settings[inp.dataset.setting] ?? ""; });

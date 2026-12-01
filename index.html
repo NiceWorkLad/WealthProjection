@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wealth Projection</title>
   <meta name="description" content="Multi-account FIRE and wealth projection: each account compounds on its own terms, with home and mortgage, then drawdown is simulated across them.">
-  <meta name="theme-color" content="#1b64be">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#d52b1e">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d52b1e'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7h6v6'/%3E%3Cpath d='m22 7-8.5 8.5-5-5L2 17'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <h1>Wealth Projection</h1>
-    </div>
-    <div class="topbar-actions">
-      <button type="button" class="btn ghost" id="exportBtn">Export</button>
-      <label class="btn ghost" for="importFile">Import</label>
+  <header class="bar">
+    <div class="bar-inner">
+      <div class="brand">
+        <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1></div>
+        <span class="sub" id="brandSub">Every account compounding on its own terms · saved in this browser only</span>
+      </div>
+      <button type="button" class="btn" id="demoBtn"><svg data-icon="sparkles"></svg><span>Load demo</span></button>
+      <button type="button" class="btn" id="clearBtn"><svg data-icon="eraser"></svg><span>Clear</span></button>
+      <label class="btn" for="importFile" tabindex="0" id="importLabel" title="Import a saved plan (.json)"><svg data-icon="upload"></svg><span class="lbl">Import</span></label>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
-      <button type="button" class="btn ghost" id="resetBtn">Reset</button>
+      <button type="button" class="btn" id="exportBtn" title="Save your plan as a .json file"><svg data-icon="download"></svg><span class="lbl">Export</span></button>
+      <div class="status" id="status" role="status"></div>
     </div>
   </header>
 
@@ -27,14 +31,14 @@
     <aside class="inputs">
       <section class="panel" id="overviewPanel">
         <div class="panel-head">
-          <h2>Overview</h2>
+          <h2><svg data-icon="layout-list"></svg>Overview</h2>
           <div class="add-row">
-            <button type="button" class="btn" id="addGroupBtn">New group</button>
+            <button type="button" class="btn" id="addGroupBtn"><svg data-icon="folder-plus"></svg>New group</button>
             <select id="addType" aria-label="Account type to add"></select>
-            <button type="button" class="btn primary" id="addBtn">Add account</button>
+            <button type="button" class="btn primary" id="addBtn"><svg data-icon="plus"></svg>Add account</button>
           </div>
         </div>
-        <p class="hint">Drag <span class="grip-inline" aria-hidden="true">⋮⋮</span> to reorder accounts or move them between groups. Click a colour dot to change it, or a name to edit the account. Top to bottom is the order money is spent in retirement.</p>
+        <p class="hint">Drag <span class="grip-inline" aria-hidden="true"><svg data-icon="grip-vertical"></svg></span> to reorder accounts or move them between groups. Click a colour dot to change it, or a name to edit the account. Top to bottom is the order money is spent in retirement.</p>
         <div class="ov-cols" aria-hidden="true">
           <span></span><span>Account</span><span>Balance</span><span>Monthly</span><span>Growth</span><span id="ovAtLabel">At retirement</span><span></span>
         </div>
@@ -43,7 +47,7 @@
       </section>
 
       <section class="panel">
-        <h2>You</h2>
+        <h2><svg data-icon="user"></svg>You</h2>
         <div class="grid4">
           <label class="field">Current age
             <input type="number" data-setting="currentAge" min="16" max="90" step="1">
@@ -85,8 +89,8 @@
 
       <section class="panel">
         <div class="panel-head">
-          <h2>Account details</h2>
-          <button type="button" class="btn ghost" id="expandAllBtn">Open all</button>
+          <h2><svg data-icon="wallet"></svg>Account details</h2>
+          <button type="button" class="btn sm" id="expandAllBtn"><svg data-icon="chevrons-up-down"></svg><span>Open all</span></button>
         </div>
         <p class="hint">In retirement, money is taken from accounts top to bottom, skipping anything still locked. Set the order in the Overview.</p>
         <div id="accounts" class="accounts"></div>
@@ -94,7 +98,7 @@
 
       <section class="panel" id="homePanel">
         <div class="panel-head">
-          <h2>Home &amp; mortgage</h2>
+          <h2><svg data-icon="house"></svg>Home &amp; mortgage</h2>
           <label class="switch"><input type="checkbox" data-home="enabled"> Include a home</label>
         </div>
         <div class="home-body">
@@ -132,11 +136,26 @@
 
     <!-- Results -->
     <section class="results">
+      <div class="demo" id="demoBand" hidden>
+        <span class="demo-stripe" aria-hidden="true"></span>
+        <span class="demo-chip">Demo</span>
+        <p><b>You're looking at a made-up plan.</b> Change anything to make it yours, or clear it and start from scratch.</p>
+        <div class="btns"><button type="button" class="btn primary sm" data-clear><svg data-icon="eraser"></svg>Clear and start my own</button></div>
+      </div>
+      <div class="empty" id="emptyState" hidden>
+        <svg data-icon="wallet" class="big"></svg>
+        <b>Add your first account</b>
+        <p>Pick a type in the Overview and press <strong>Add account</strong>: an ISA, a pension, savings, anything with its own growth rate. Or load the demo to see a finished plan.</p>
+        <div class="btns">
+          <button type="button" class="btn primary" data-add-first><svg data-icon="plus"></svg>Add an account</button>
+          <button type="button" class="btn" data-demo><svg data-icon="sparkles"></svg>Load demo</button>
+        </div>
+      </div>
       <div class="tiles" id="tiles"></div>
 
-      <section class="panel chart-panel">
+      <section class="panel chart-panel" id="chartPanel">
         <div class="panel-head">
-          <h2 id="chartTitle">Projected wealth</h2>
+          <h2><svg data-icon="chart-area"></svg><span id="chartTitle">Projected wealth</span></h2>
           <div class="seg" role="group" aria-label="Money basis">
             <button type="button" data-basis="real" aria-pressed="true">Today's money</button>
             <button type="button" data-basis="nominal" aria-pressed="false">Future money</button>
@@ -170,12 +189,12 @@
   <template id="accountTpl">
     <article class="account">
       <div class="acc-head">
-        <button type="button" class="icon caret" data-act="toggle" aria-label="Show or hide details" aria-expanded="false">▸</button>
+        <button type="button" class="icon caret" data-act="toggle" aria-label="Show or hide details" aria-expanded="false"><svg data-icon="chevron-right"></svg></button>
         <input class="acc-name" data-field="name" aria-label="Account name">
         <select class="acc-type" data-field="type" aria-label="Account type"></select>
         <select class="acc-group" data-field="groupId" aria-label="Group"></select>
         <div class="acc-tools">
-          <button type="button" class="icon danger" data-act="remove" aria-label="Remove account">✕</button>
+          <button type="button" class="icon danger" data-act="remove" aria-label="Remove account"><svg data-icon="x"></svg></button>
         </div>
       </div>
       <div class="acc-body">
@@ -242,6 +261,7 @@
     <div class="cp-note">Picking a colour that's in use swaps the two.</div>
   </div>
 
+  <script src="js/icons.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/groups.js"></script>
   <script src="js/chart.js"></script>

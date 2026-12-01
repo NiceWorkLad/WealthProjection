@@ -515,19 +515,14 @@ tr.short td:first-child { box-shadow: inset .3em 0 0 var(--accent); }
   .demo p { font-size: 13px; margin: 4px 0 8px; flex-basis: 100%; }
   .demo .btns { padding: 0 0 10px; }
 
-  /* chart panel: title, then two tight rows of switches, a one-line key you can swipe */
+  /* chart panel: title, then two tight rows of switches, then the key, wrapping onto as many lines as it needs */
   #chartPanel .panel-head { gap: 6px; }
   #chartPanel .panel-head h2 { flex-basis: 100%; font-size: 15.5px; margin-bottom: 2px; }
   #chartPanel .seg button { font-size: 12.5px; padding: 5px 8px; }
   #fullBtn { padding: 5px 8px; }
   #fullBtn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: inset(50%); white-space: nowrap; }
   #chartPanel .legend-row { flex-direction: column; align-items: stretch; gap: 2px; }
-  #chartPanel .legend {
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; font-size: 12px; gap: 14px; margin: 0 -12px 4px; padding: 2px 12px 4px;
-    white-space: nowrap; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
-            mask-image: linear-gradient(90deg, #000 85%, transparent);
-  }
-  #chartPanel .legend::-webkit-scrollbar { display: none; }
+  #chartPanel .legend { flex: none; flex-wrap: wrap; min-width: 0; font-size: 12px; gap: 4px 14px; margin: 0 0 4px; padding: 2px 0 4px; }
   .chart-toggles { gap: 2px 12px; margin-bottom: 6px; }
   .chart-toggles .switch.small { font-size: 12.5px; }
   .footnote { font-size: 12px; }

@@ -49,6 +49,17 @@ Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowa
 Saved in your browser's localStorage. Use **Export** / **Import** to move it between devices as JSON.
 Nothing is sent anywhere.
 
+## Hosting
+
+Deployed with [quickhost](https://github.com/NiceWorkLad/quickhost). Settings live in `.quickhost.yml`.
+
+```sh
+quickhost deploy NiceWorkLad/WealthProjection   # → https://wealth-projection.whittleadams.com
+```
+
+`auto: true` means the server's updater redeploys whenever `main` gets new commits
+(run `quickhost auto start` once if the updater isn't installed yet).
+
 ## Development
 
 ```sh

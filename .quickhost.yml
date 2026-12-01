@@ -1,0 +1,4 @@
+# quickhost settings — https://github.com/NiceWorkLad/quickhost
+# Plain static site: index.html in the root is served as-is (no build step).
+name: wealth-projection   # → https://wealth-projection.whittleadams.com
+auto: true                # redeploy on new commits to main

@@ -67,6 +67,8 @@
     return Number.isFinite(n) ? n : null;
   };
 
+  const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
   /** Normalise a raw account (from the UI or an imported file). */
   function normaliseAccount(a) {
     return {
@@ -111,6 +113,10 @@
       costs: h.costs === true,
       firstTime: h.firstTime !== false,
       otherCosts: Math.max(0, num(h.otherCosts, 3000)),
+      // "age": buy at buyAge. "afford": the app finds the earliest age with affordableAge() and sets buyAge.
+      buyWhen: h.buyWhen === "afford" ? "afford" : "age",
+      depositTarget: clampNum(num(h.depositTarget, 10), 0, 100), // deposit wanted, % of the price
+      lendMultiple: Math.max(0, num(h.lendMultiple, 4.5)), // lenders lend up to this × yearly salary before tax
       loan: Math.max(0, num(h.loan)), // outstanding mortgage, when already owned
       rate: Math.max(0, num(h.rate, 4.5)),
       termYears: Math.max(1, num(h.termYears, 25)),
@@ -236,7 +242,9 @@
     const stopContribAge = opts.stopContribAge === undefined ? null : opts.stopContribAge;
     const s = normaliseSettings(rawSettings);
     const accounts = resolveAccounts(rawAccounts.map(normaliseAccount), s);
-    const months = (s.endAge - s.currentAge) * 12;
+    // opts.untilAge: stop early, just after this age (quick look at one moment, e.g. the day you buy)
+    const months = opts.untilAge === undefined ? (s.endAge - s.currentAge) * 12
+      : Math.min((s.endAge - s.currentAge) * 12, Math.max(1, Math.ceil((opts.untilAge - s.currentAge) * 12) + 1));
 
     const monthlyRate = accounts.map((a) => Math.pow(1 + (a.growth - a.fee) / 100, 1 / 12) - 1);
     const monthlyInflation = Math.pow(1 + s.inflation / 100, 1 / 12);
@@ -538,6 +546,48 @@
     return null;
   }
 
+  /**
+   * The plan with the home bought at `age` instead: accounts set to cash out for the deposit when
+   * you buy (at the old buying age, in their owner's age) move with it.
+   */
+  function withBuyAge(rawAccounts, rawSettings, age) {
+    const s = normaliseSettings(rawSettings);
+    const old = optNum((rawSettings.home || {}).buyAge);
+    const accounts = rawAccounts.map((a) => {
+      const off = s.couple.enabled && a.owner === "p2" ? s.couple.ageGap : 0;
+      return a.cashOutToHome === true && old !== null && optNum(a.cashOutAge) === old + off ? { ...a, cashOutAge: age + off } : a;
+    });
+    return { accounts, settings: { ...rawSettings, home: { ...rawSettings.home, buyAge: age } } };
+  }
+
+  /**
+   * Earliest whole age you can afford the home: the deposit money (after buying costs) is at least
+   * depositTarget % of the price then, and the mortgage is no more than lendMultiple × your yearly
+   * salary before tax then (both salaries for a couple; skipped when no pay is entered).
+   * Returns {age, deposit, price, loan, gross, multiple} or {age: null, short: "deposit" | "loan" | both}.
+   */
+  function affordableAge(rawAccounts, rawSettings, retireAge = null) {
+    const s = normaliseSettings(rawSettings);
+    const H = s.home;
+    if (!H) return null;
+    const sal = salaries(rawAccounts.map(normaliseAccount), s);
+    const grossAt = (years) => sal.p1.gross * payFactor(s.income, years) + (sal.p2 ? sal.p2.gross * payFactor(s.couple.income, years) : 0);
+    let last = null;
+    for (let age = s.currentAge + 1; age < s.endAge; age++) {
+      const t = withBuyAge(rawAccounts, rawSettings, age);
+      const h = simulate(t.accounts, t.settings, retireAge, { untilAge: age }).home;
+      if (!h || !h.owned) break;
+      const gross = grossAt(age - s.currentAge);
+      const depOk = h.costsUnpaid < 0.5 && h.deposit >= (H.depositTarget / 100) * h.price - 0.5;
+      const loanOk = gross <= 0 || H.lendMultiple <= 0 || h.startLoan <= H.lendMultiple * gross + 0.5;
+      last = { depOk, loanOk };
+      if (depOk && loanOk) {
+        return { age, deposit: h.deposit, price: h.price, loan: h.startLoan, gross, multiple: gross > 0 ? h.startLoan / gross : null };
+      }
+    }
+    return { age: null, short: !last ? null : !last.depOk && !last.loanOk ? "both" : !last.depOk ? "deposit" : "loan" };
+  }
+
   // ---------------------------------------------------------------------------
   // FIRE types. All amounts are today's money.
   // ---------------------------------------------------------------------------
@@ -665,7 +715,7 @@
   }
 
   const api = {
-    PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
+    PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment, affordableAge, withBuyAge,
     fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
     spaAge: (raw) => spaAge(raw, normaliseSettings(raw)),
     normaliseAccount, normaliseSettings, Tax,

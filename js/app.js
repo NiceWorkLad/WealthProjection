@@ -60,6 +60,8 @@
   const HOME_DEFAULTS = {
     enabled: false, buyAge: "", price: 250000, growth: 3, extraDeposit: 0,
     costs: false, firstTime: true, otherCosts: 3000, // buying costs: Stamp Duty + fees, paid from the deposit money
+    // buy at a set age, or as soon as you can afford it (deposit % of the price, loan within a multiple of salary)
+    buyWhen: "age", depositTarget: 10, lendMultiple: 4.5,
     loan: 0, rate: 4.5, termYears: 25, overpay: 0, overpayYears: "", payMode: "term", payment: 0, lastBuyAge: "",
   };
 
@@ -392,6 +394,11 @@
     $("#homePanel").classList.toggle("on", !!h.enabled);
     document.querySelectorAll('#homePanel [data-when="buying"]').forEach((el) => { el.hidden = own; });
     document.querySelectorAll('#homePanel [data-when="owned"]').forEach((el) => { el.hidden = !own; });
+    const afford = !own && h.buyWhen === "afford";
+    document.querySelectorAll("#homePanel [data-when-afford]").forEach((el) => { el.hidden = !afford; });
+    $('[data-home="buyAge"]').disabled = afford;
+    $("[data-buyage-label]").firstChild.textContent = afford ? "Buys at age " : "Buy at age ";
+    $('[data-home-seg="buyWhen"]').querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (afford ? "afford" : "age"))));
     document.querySelectorAll("#homePanel [data-when-costs]").forEach((el) => { el.hidden = !h.costs; });
     document.querySelectorAll("#homePanel [data-when-pay]").forEach((el) => { el.hidden = el.dataset.whenPay !== (h.payMode || "term"); });
     $("[data-own-label]").firstChild.textContent = own ? "Value now " : "House price ";
@@ -413,6 +420,8 @@
         h.buyAge = !blank(h.lastBuyAge) && +h.lastBuyAge > +state.settings.currentAge ? h.lastBuyAge : (+state.settings.currentAge || 30) + 3;
       }
       $('[data-home="buyAge"]').value = h.buyAge;
+    } else if (seg.dataset.homeSeg === "buyWhen") {
+      h.buyWhen = b.dataset.v;
     } else {
       h.payMode = b.dataset.v;
       // switching to "I know my payment" with nothing typed: start from the current payment
@@ -437,9 +446,8 @@
       <label><input type="checkbox" data-dep="${a.id}"><span class="key" style="background:var(--series-${a.slot})"></span>
         <span class="txt" style="min-width:0;display:flex;flex-direction:column"><span class="nm"></span><span class="note"></span></span></label>
       <span class="dep-use" hidden>
-        <span class="lbl">Use</span>
-        <input type="number" class="dep-val" min="0" step="1" inputmode="decimal" aria-label="How much of ${esc(a.name)} to use">
-        <select class="dep-unit" aria-label="Use a percentage or an amount"><option value="pct">%</option><option value="amt"></option></select>
+        <input type="range" class="dep-range" min="5" max="100" step="5" aria-label="Share of ${esc(a.name)} to use">
+        <output class="dep-pct"></output>
       </span>
       <span class="amt"></span></li>`).join("");
   }
@@ -465,36 +473,20 @@
     syncCardFields();
     update();
   });
-  // how much of each ticked account goes on the deposit: a % of it, or an amount in today's money
+  // how much of each ticked account goes on the deposit: a slider from 5% to all of it
   const depAcc = (el) => { const li = el.closest("li[data-id]"); return li && state.accounts.find((x) => x.id === +li.dataset.id); };
+  let depFrame = 0;
   $("#depList").addEventListener("input", (ev) => {
-    if (!ev.target.classList.contains("dep-val")) return;
+    if (!ev.target.classList.contains("dep-range")) return;
     const a = depAcc(ev.target);
     if (!a) return;
     edited();
-    const v = ev.target.value === "" ? "" : Math.max(0, parseFloat(ev.target.value));
-    if ($(".dep-unit", ev.target.closest("li")).value === "amt") { a.cashOutAmount = v; a.cashOutPct = ""; }
-    else { a.cashOutPct = v === "" || v >= 100 ? "" : v; a.cashOutAmount = ""; }
-    syncCardFields();
-    update();
-  });
-  $("#depList").addEventListener("change", (ev) => {
-    if (!ev.target.classList.contains("dep-unit")) return;
-    const a = depAcc(ev.target);
-    if (!a) return;
-    edited();
-    // keep the same money when switching: convert what it brings now
-    const i = state.accounts.indexOf(a);
-    const e = lastResult && lastResult.sim.events.find((x) => x.type === "cashout" && x.account === i && x.toHome);
-    if (ev.target.value === "amt") {
-      a.cashOutAmount = e ? Math.round(e.real / 100) * 100 : "";
-      a.cashOutPct = "";
-    } else {
-      a.cashOutPct = e && e.before > 0 && e.amount < e.before - 0.5 ? Math.round((e.amount / e.before) * 100) : "";
-      a.cashOutAmount = "";
-    }
-    syncCardFields();
-    update();
+    const v = Math.max(0, parseFloat(ev.target.value) || 0);
+    a.cashOutPct = v >= 100 ? "" : v;
+    a.cashOutAmount = "";
+    $(".dep-pct", ev.target.closest("li")).textContent = `${v}%`;
+    // dragging fires many events: redo the projection at most once a frame
+    if (!depFrame) depFrame = requestAnimationFrame(() => { depFrame = 0; syncCardFields(); update(); });
   });
 
   /** Push cash-out values back into the open account cards without re-rendering them. */
@@ -1334,7 +1326,24 @@
     return out;
   }
 
+  // "When I can afford it": find the earliest age and move the buying age (and the deposit cash-outs) to it
+  let lastAfford = null;
+  function resolveAfford() {
+    const h = state.settings.home;
+    lastAfford = null;
+    if (!h.enabled || h.buyWhen !== "afford" || ownsNow()) return;
+    lastAfford = E.affordableAge(state.accounts, state.settings, null);
+    if (!lastAfford || lastAfford.age === null || lastAfford.age === +h.buyAge) return;
+    const moved = E.withBuyAge(state.accounts, state.settings, lastAfford.age);
+    state.accounts.forEach((a, i) => { a.cashOutAge = moved.accounts[i].cashOutAge; });
+    h.buyAge = lastAfford.age;
+    h.lastBuyAge = h.buyAge;
+    $('[data-home="buyAge"]').value = h.buyAge;
+    syncCardFields();
+  }
+
   function update() {
+    resolveAfford();
     save();
     const res = (lastResult = compute());
     const { sim, retireAge, autoFailed, fireNum, fireAge } = res;
@@ -1655,6 +1664,7 @@
     const warn = $("#homeWarn");
     if (!sim.home) { head.innerHTML = ""; warn.textContent = ""; return; }
     $("#costNote").textContent = "";
+    paintAfford(sim, sc);
     const h = sim.home;
     const hs = state.settings.home;
     const rows = sim.rows;
@@ -1681,13 +1691,12 @@
       const use = $(".dep-use", li);
       use.hidden = !on;
       if (on) {
-        const val = $(".dep-val", use), unit = $(".dep-unit", use);
-        unit.options[1].textContent = cur();
-        const byAmt = !blank(a.cashOutAmount);
-        if (document.activeElement !== unit) unit.value = byAmt ? "amt" : "pct";
-        if (document.activeElement !== val) val.value = byAmt ? a.cashOutAmount : blank(a.cashOutPct) ? 100 : a.cashOutPct;
-        val.max = byAmt ? "" : "100";
-        val.step = byAmt ? "100" : "1";
+        const range = $(".dep-range", use);
+        // a set amount (from the account's card) shows as the share it works out to
+        const pct = !blank(a.cashOutAmount) ? (ev && ev.before > 0 ? Math.round((ev.amount / ev.before) * 100) : 100)
+          : blank(a.cashOutPct) ? 100 : +a.cashOutPct;
+        if (document.activeElement !== range) range.value = pct;
+        $(".dep-pct", use).textContent = !blank(a.cashOutAmount) ? `${fmt(+a.cashOutAmount)} set` : `${pct}%`;
       }
       if (on && ev) {
         const r = rowAt(rows, ev.age);
@@ -1754,6 +1763,26 @@
     if (h.paymentTooLow) warnings.push(`${fmt(h.payment)} a month doesn't cover the interest, so the mortgage would never shrink. Raise the payment or switch to setting the term.`);
     head.insertAdjacentHTML("beforeend", `<div class="more">${more.map((m) => `<span>${m}</span>`).join("")}</div>`);
     warn.textContent = warnings.join(" ");
+  }
+
+  function paintAfford(sim, sc) {
+    const el = $("#affordNote");
+    const hs = state.settings.home;
+    el.classList.remove("warn");
+    if (!lastAfford) { el.textContent = ""; return; }
+    const r = lastAfford;
+    if (r.age === null) {
+      const what = { deposit: `a ${hs.depositTarget}% deposit`, loan: `a mortgage within ${hs.lendMultiple}× your salary`, both: `a ${hs.depositTarget}% deposit or a mortgage within ${hs.lendMultiple}× your salary` }[r.short] || "it";
+      el.textContent = `You can't reach ${what} before ${sim.settings.endAge} with this plan. Tick more accounts, save more, or try a cheaper home. Showing age ${hs.buyAge} for now.`;
+      el.classList.add("warn");
+      return;
+    }
+    const k = sc(rowAt(sim.rows, r.age));
+    const sal = E.salaries(state.accounts, state.settings);
+    const est = sal.p1.estimated || (sal.p2 && sal.p2.estimated);
+    el.textContent = `Earliest you can afford it: ${ageStr(r.age)}. ` +
+      `Deposit ${fmt(r.deposit * k)} (${Math.round((r.deposit / r.price) * 100)}% of ${fmt(r.price * k)})` +
+      (r.multiple !== null ? `, mortgage ${fmt(r.loan * k)}: ${r.multiple.toFixed(1)}× ${isCouple() ? "your salaries" : "your salary"} then${est ? " (salary estimated from take-home)" : ""}.` : ". Add your pay to check the mortgage too.");
   }
 
   // Years shown on the chart: null for all, or [fromAge, toAge]. For this visit only, not saved.

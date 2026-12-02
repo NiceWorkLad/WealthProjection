@@ -379,3 +379,22 @@ test("buying costs (Stamp Duty + fees) come out of the deposit money", () => {
   const off = E.simulate([], { ...settings, home: { ...settings.home, costs: false } }, null);
   close(off.home.deposit, 40000);
 });
+
+test("affordableAge: earliest age the deposit target and lending limit are both met; deposit accounts move with it", () => {
+  const settings = {
+    currentAge: 30, endAge: 60, inflation: 0, income: { gross: 40000, pay: 30000, scale: "flat" },
+    home: { enabled: true, buyAge: 31, buyWhen: "afford", price: 200000, growth: 0, depositTarget: 10, lendMultiple: 4.5 },
+  };
+  // £1,000 a month into a 0% account: £12k a year. Loan must be ≤ £180k, so the deposit needs £20k.
+  const accounts = [{ type: "cash", balance: 0, monthly: 1000, growth: 0, fee: 0, cashOutAge: 31, cashOutToHome: true }];
+  const r = E.affordableAge(accounts, settings);
+  assert.equal(r.age, 32); // £24k by 32 (£12k at 31 isn't enough for the lender)
+  close(r.loan, 176000, 1);
+  const moved = E.withBuyAge(accounts, settings, r.age);
+  assert.equal(moved.accounts[0].cashOutAge, 32);
+  assert.equal(moved.settings.home.buyAge, 32);
+  // never affordable: says why
+  const never = E.affordableAge([], { ...settings, home: { ...settings.home, price: 2000000 } });
+  assert.equal(never.age, null);
+  assert.equal(never.short, "both");
+});

@@ -566,12 +566,15 @@ tr.short td:first-child { box-shadow: inset .3em 0 0 var(--accent); }
 .dep-list .note { font-size: 12px; color: var(--muted); font-weight: 400; }
 .dep-list .empty-li { color: var(--muted); font-size: 13px; }
 .dep-list li { flex-wrap: wrap; }
-.dep-use { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.dep-use[hidden] { display: none; }
+.dep-use { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 160px; max-width: 260px; font-size: 13px; }
+.dep-list .dep-use input[type="range"] { flex: 1; width: auto; min-width: 80px; height: 24px; accent-color: var(--fg); cursor: pointer; }
+.dep-pct { min-width: 3.2em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .buy-costs { margin-top: 12px; }
+.afford-note { margin: 10px 0 0; padding: 8px 12px; border-left: .4em solid var(--fg); background: var(--chrome-2); font-size: 13px; }
+.afford-note.warn { border-left-color: var(--accent); }
+.afford-note:empty { display: none; }
 .buy-costs .grid4 { margin-top: 10px; }
 .buy-costs .switch small, .buy-costs .field.check small { color: var(--muted); font-weight: 400; margin-left: 4px; }
-.buy-costs [hidden] { display: none; }
 .dep-list .dep-use input { width: 5.5em; height: auto; padding: 4px 6px; accent-color: auto; font: inherit; color: var(--fg); background: var(--chrome); border: 1px solid var(--line); }
 .dep-use select { padding: 4px 6px; font: inherit; color: var(--fg); background: var(--chrome); border: 1px solid var(--line); }
 .dep-total { align-self: end; padding: 8px 12px; border-left: .4em solid var(--fg); background: var(--chrome-2); font-size: 13px; color: var(--muted); }

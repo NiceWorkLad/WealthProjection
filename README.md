@@ -71,6 +71,11 @@ Optional. The panel leads with the three numbers that matter: **house price**, *
 - **I'm buying one**: buying age, price in today's money (rising with house prices until then), the
   accounts that pay the deposit (tick them, then choose all of each, a %, or a set amount; they're cashed out when you buy, and a Lifetime ISA is
   allowed even though it's otherwise locked), plus any cash from elsewhere.
+  Buy **at an age**, or **when I can afford it**: the earliest age where the deposit money (after
+  any buying costs) reaches your target % of the price (10% by default) and the mortgage is within
+  what lenders lend (4.5× salary before tax by default, both salaries for a couple). The buying age
+  and the deposit cash-outs move to it as your plan changes. Each ticked account has a slider for
+  how much of it to use (5% to all of it).
   Optionally **include buying costs**: Stamp Duty (England and NI rates from April 2025, with
   first-time buyer relief up to £500,000) plus solicitor, survey and mortgage fees (£3,000 by default,
   in today's money). They're paid from the deposit money, so the deposit and mortgage reflect them.

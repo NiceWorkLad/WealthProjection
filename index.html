@@ -191,8 +191,12 @@
 
           <section class="home-sec">
             <h3 class="cap"><span class="n">1</span>The house</h3>
+            <div class="seg" role="group" aria-label="When do you buy?" data-home-seg="buyWhen" data-when="buying" style="margin-bottom:12px">
+              <button type="button" data-v="age" aria-pressed="false">At an age</button>
+              <button type="button" data-v="afford" aria-pressed="false">When I can afford it</button>
+            </div>
             <div class="grid4">
-              <label class="field" data-when="buying">Buy at age
+              <label class="field" data-when="buying" data-buyage-label>Buy at age
                 <input type="number" data-home="buyAge" min="16" max="100" step="1">
               </label>
               <label class="field span2" data-own-label>House price <small>today's money</small>
@@ -201,7 +205,14 @@
               <label class="field">House prices % / yr
                 <input type="number" data-home="growth" step="0.1">
               </label>
+              <label class="field span2" data-when-afford>Deposit you want <small>% of the price</small>
+                <input type="number" data-home="depositTarget" min="0" max="100" step="1">
+              </label>
+              <label class="field span2" data-when-afford>Lenders lend up to <small>× salary before tax</small>
+                <input type="number" data-home="lendMultiple" min="0" max="10" step="0.1">
+              </label>
             </div>
+            <p class="afford-note" id="affordNote" data-when-afford></p>
           </section>
 
           <section class="home-sec" data-when="buying">

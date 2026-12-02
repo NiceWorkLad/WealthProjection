@@ -14,13 +14,14 @@
   const E = window.WealthEngine;
   const ico = window.WealthIcons.ico;
 
-  const TYPES = ["isa", "lisa", "pension", "sipp", "gia", "cash", "crypto", "property", "custom"];
+  const TYPES = ["isa", "cashisa", "lisa", "pension", "sipp", "gia", "cash", "crypto", "property", "custom"];
   const TYPE_ICON = {
-    isa: "piggy-bank", lisa: "key-round", pension: "briefcase", sipp: "landmark", gia: "trending-up",
+    isa: "piggy-bank", cashisa: "coins", lisa: "key-round", pension: "briefcase", sipp: "landmark", gia: "trending-up",
     cash: "banknote", crypto: "bitcoin", property: "building-2", custom: "shapes",
   };
   const TYPE_BLURB = {
     isa: "Tax-free investing. Take money out any time.",
+    cashisa: "Tax-free interest on your savings.",
     lisa: "25% bonus on top. For a first home, or after 60.",
     pension: "Through your job. Locked until 57.",
     sipp: "A pension you run yourself. Locked until 57.",
@@ -31,13 +32,14 @@
     custom: "Anything else with its own growth rate.",
   };
   const TYPE_HINT = {
-    lisa: "Up to £4,000 a year gets the 25% bonus, and you can pay in until you're 50. If it's for a house, you'll pick that later.",
-    pension: "Count everything going in each month: your payments, your employer's, and tax relief.",
+    lisa: "You can pay in up to £4,000 a year (part of your £20,000 ISA allowance) and get a 25% bonus, until you're 50. You must open it before 40. If it's for a house, you'll pick that later.",
+    pension: "Count everything going in each month: your payments, your employer's, and tax relief. Afterwards, in Your plan, you can set it as a % of your salary instead, and the tax relief is worked out for you.",
     sipp: "Enter what you pay in yourself. Basic-rate tax relief (25% on top) is added for you.",
     crypto: "The growth rate is a guess: prices swing a lot, so try a cautious one.",
     property: "Counts towards your net worth but isn't sold to pay for retirement.",
     cash: "Savings rates change. 3.5% is a fair middle guess.",
-    isa: "7% a year is a common long-run guess for a global index fund.",
+    isa: "7% a year is a common long-run guess for a global index fund. All your ISAs share one £20,000 a year allowance.",
+    cashisa: "All your ISAs share one £20,000 a year allowance. From April 2027, under-65s can put up to £12,000 of it in cash.",
     gia: "Growth is a long-run guess before tax. 7% is common for a global index fund.",
   };
   const JOINTABLE = new Set(["gia", "cash", "crypto", "property", "custom"]);
@@ -203,7 +205,7 @@
       return `<button type="button" class="wiz-choice" data-choice="${key}" data-v="${c.v}" data-multi="${multi ? 1 : 0}" ${multi ? `aria-pressed="${on}"` : `role="radio" aria-checked="${on}"`}>
         <span class="key" aria-hidden="true">${LETTERS[i] || ""}</span>
         ${c.icon ? ico(c.icon, "ci") : ""}
-        <span class="ct"><b>${esc(c.title)}</b>${c.desc ? `<span>${esc(c.desc)}</span>` : ""}</span>
+        <span class="ct"><b>${esc(c.title)}${c.badge ? ` <span class="wiz-badge">${esc(c.badge)}</span>` : ""}</b>${c.desc ? `<span>${esc(c.desc)}</span>` : ""}</span>
         <span class="tick" aria-hidden="true">${ico("check")}</span>
       </button>`;
     }).join("")}</div>`;
@@ -368,7 +370,8 @@
         key: "acc-" + e.k, sec: "Accounts", kicker: `Account ${i + 1} of ${d.accounts.length}`, title: e.orig ? `Your ${e.name}`.replace(/^Your (.+'s )/, "$1") : title, icon: TYPE_ICON[e.type],
         sub: TYPE_HINT[e.type] || "",
         body: () => `<div class="wiz-row">${accInput(e, "balance", "In it now", { money: true, step: 100, placeholder: "0" })}${accInput(e, "monthly", "Paid in each month", { money: true, step: 10, placeholder: "0" })}</div>
-          <div class="wiz-row narrow">${accInput(e, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>`,
+          <div class="wiz-row narrow">${accInput(e, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>` + (ISA_TYPES.has(e.type) ? live(isaLive(e)) : ""),
+        live: ISA_TYPES.has(e.type) ? () => isaLive(e) : undefined,
       });
     });
 
@@ -443,7 +446,18 @@
           if (!t) return "";
           return k === "none" ? `About ${fmt(t.pot)} by ${t.retireAge}, giving ${fmt(t.safeIncome)} a year` : `Need ${fmt(t.number)}`;
         };
-        return choices("goal", E.FIRE_TYPES.map((t) => ({ v: t.key, icon: GOAL_ICON[t.key], title: t.name, desc: `${t.blurb} ${need(t.key)}` }))) + goalFollowUp() + live(goalLive());
+        const coast = ft.find((x) => x.key === "coast");
+        const fit = coast && coast.fit;
+        let types = E.FIRE_TYPES.slice();
+        // a good fit for Coast FIRE: move it up, just after No FIRE, and say why
+        if (fit === "now") types = [types[0], types.find((t) => t.key === "coast"), ...types.slice(1).filter((t) => t.key !== "coast")];
+        return choices("goal", types.map((t) => ({
+          v: t.key, icon: GOAL_ICON[t.key], title: t.name,
+          badge: t.key === "coast" && fit === "now" ? "Good fit" : "",
+          desc: t.key === "coast" && fit === "now" ? `You already have ${fmt(coast.number)} or more invested, enough to stop saving and let it grow to ${fmt(coast.fullNumber)} by ${coast.coastAge}.`
+            : t.key === "coast" && fit === "close" ? `${t.blurb} You're ${Math.round(coast.progress * 100)}% of the way there. ${need(t.key)}`
+            : `${t.blurb} ${need(t.key)}`,
+        }))) + goalFollowUp() + live(goalLive());
       },
       live: goalLive,
       autoAdvance: (v) => v === "fire" || v === "none",
@@ -542,6 +556,22 @@
     return h.paidOffAge !== null ? `At that rate you'll be mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>.` : "";
   }
   const overpayRow = () => `<div class="wiz-row">${numberInput("overpay", "Overpay a month", { money: true, min: 0, step: 25, placeholder: "0", note: "optional" })}${numberInput("overpayYears", "For the first", { min: 1, max: 40, suffix: "years", placeholder: "all", note: "blank = until paid off" })}</div>`;
+
+  // ISA allowances while filling in accounts: per person, £20,000 across all ISAs, £4,000 into a LISA
+  const ISA_TYPES = new Set(["isa", "cashisa", "lisa"]);
+  function isaLive(e) {
+    const d = draft;
+    const owner = d.couple ? e.owner || "p1" : "p1";
+    const mine = d.accounts.filter((x) => ISA_TYPES.has(x.type) && (d.couple ? x.owner || "p1" : "p1") === owner);
+    const yearly = (x) => (+x.monthly || 0) * 12;
+    const total = mine.reduce((t, x) => t + yearly(x), 0);
+    const who = owner === "p2" ? possOf(N2()) : "Your";
+    const out = [];
+    if (e.type === "lisa" && yearly(e) > 4000 + 1) out.push(`That's ${esc(fmt(yearly(e)))} a year: the most you can pay into a Lifetime ISA is <b>£4,000</b> a year.`);
+    if (e.type === "cashisa" && yearly(e) > 12000 + 1) out.push(`That's ${esc(fmt(yearly(e)))} a year: from April 2027, under-65s can put at most <b>£12,000</b> a year into cash ISAs.`);
+    if (total > 20000 + 1) out.push(`${esc(who)} ISAs add up to ${esc(fmt(total))} a year, more than the <b>£20,000</b> allowance${d.couple ? " (each of you has your own)" : ""}.`);
+    return out.length ? `<span class="bad">${out.join(" ")}</span> You can carry on; it's flagged on your plan, where you can ignore it.` : mine.length > 1 || e.type !== "isa" ? `${esc(who)} ISAs so far: ${esc(fmt(total))} of £20,000 a year.` : "";
+  }
 
   function goalTypes() {
     try { return api().fireTypesFor(rawAccounts(draft), settingsFrom(draft)); } catch (_) { return []; }

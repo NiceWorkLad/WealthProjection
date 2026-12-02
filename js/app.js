@@ -2,6 +2,7 @@
 (function () {
   "use strict";
   const E = window.WealthEngine;
+  const T = window.WealthTax;
   const C = window.WealthChart;
   const G = window.WealthGroups;
   const I = window.WealthIcons;
@@ -42,6 +43,8 @@
       cashOutAge: "",
       cashOutAmount: "",
       cashOutToHome: p.cashOutToHome,
+      // workplace pensions: "amount" (£ a month) or "salary" (% of salary, relief worked out)
+      contribMode: "amount", penYou: 5, penEmployer: 3, penMethod: "ras", penBasis: "qualifying",
       ...overrides,
     };
   }
@@ -68,15 +71,15 @@
     ];
     const accounts = [
       makeAccount("isa", { balance: 5000, monthly: 300, groupId: "g1" }),
-      makeAccount("lisa", { balance: 3000, monthly: 333, cashOutAge: 33, groupId: "g2" }),
-      makeAccount("pension", { balance: 8000, monthly: 250, contribGrowth: 2, groupId: "g1" }),
+      makeAccount("lisa", { balance: 3000, monthly: 310, cashOutAge: 33, groupId: "g2" }), // stays under £4,000 a year as pay rises
+      makeAccount("pension", { balance: 8000, monthly: 250, contribGrowth: 2, groupId: "g1", contribMode: "salary", penYou: 5, penEmployer: 3, penMethod: "ras", penBasis: "qualifying" }),
       makeAccount("cash", { name: "Emergency fund", balance: 3000, monthly: 0, groupId: "g3" }),
     ];
     G.assignSlots(accounts);
     return {
       settings: {
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
-        currency: "£", otherIncome: 12000, otherIncomeAge: 67,
+        currency: "£", otherIncome: 12000, otherIncomeAge: 67, ignoreAllowances: false,
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
         fire: { ...E.FIRE_DEFAULTS },
@@ -96,7 +99,7 @@
     return {
       settings: {
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
-        currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67,
+        currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67, ignoreAllowances: false,
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS },
         fire: { ...E.FIRE_DEFAULTS },
@@ -130,6 +133,7 @@
     for (const k in d.settings) if (obj.settings && obj.settings[k] !== undefined) settings[k] = obj.settings[k];
     if (!["auto", "fixed", "spa", "never"].includes(settings.retireMode)) settings.retireMode = "auto";
     if (!["£", "$", "€"].includes(settings.currency)) settings.currency = "£";
+    settings.ignoreAllowances = settings.ignoreAllowances === true;
     // files saved before the home feature existed have no home: keep it off for them
     const savedHome = obj.settings && obj.settings.home;
     settings.home = { ...HOME_DEFAULTS, ...(savedHome && typeof savedHome === "object" ? savedHome : {}) };
@@ -223,6 +227,15 @@
   /** "52" or "52 / 50" (yours / partner's) */
   const bothAges = (age) => (isCouple() ? `${ageStr(age)} / ${ageStr(age + ageGap())}` : ageStr(age));
   const groupOf = (a) => state.groups.find((g) => g.id === a.groupId) || null;
+  // what goes in each month today: a % of salary pension's amount comes from the projection
+  const monthlyIn = (a) => {
+    if (a.type === "pension" && a.contribMode === "salary" && lastResult) {
+      const r = lastResult.sim.accounts[state.accounts.indexOf(a)];
+      return r ? r.monthly : 0;
+    }
+    return +a.monthly || 0;
+  };
+  const salaryPension = (a) => a.type === "pension" && a.contribMode === "salary";
 
   // After anything that changes order, groups or colours
   function restructure(isEdit = true) {
@@ -539,7 +552,7 @@
       $(".ov-name", row).textContent = a.name;
       $(".ov-meta", row).textContent = accountMeta(a);
       $(".n-bal", row).textContent = fmt(+a.balance || 0);
-      $(".n-mon", row).textContent = +a.monthly ? fmt(+a.monthly) : "—";
+      $(".n-mon", row).textContent = monthlyIn(a) ? fmt(monthlyIn(a)) : "—";
       $(".n-gro", row).textContent = `${+a.growth || 0}%`;
       $(".n-at", row).textContent = fmt(atVal(idx.get(a.id)));
       $(".n-at", row).dataset.l = `At ${ageStr(at.age)}`;
@@ -550,14 +563,14 @@
       if (!gid || !sum) return;
       const members = state.accounts.filter((a) => a.groupId === gid);
       const bal = members.reduce((s, a) => s + (+a.balance || 0), 0);
-      const mon = members.reduce((s, a) => s + (+a.monthly || 0), 0);
+      const mon = members.reduce((s, a) => s + monthlyIn(a), 0);
       const fut = members.reduce((s, a) => s + atVal(idx.get(a.id)), 0);
       sum.innerHTML = members.length
         ? `<span class="hide-sm">${members.length} · ${esc(fmt(bal))} · ${esc(fmt(mon))}/mo · </span>at ${ageStr(at.age)} <b>${esc(fmt(fut))}</b>`
         : "empty";
     });
     const tb = state.accounts.reduce((s, a) => s + (+a.balance || 0), 0);
-    const tm = state.accounts.reduce((s, a) => s + (+a.monthly || 0), 0);
+    const tm = state.accounts.reduce((s, a) => s + monthlyIn(a), 0);
     $("#ovTotal").innerHTML = state.accounts.length
       ? `<span></span><span>Total</span><span class="num">${esc(fmt(tb))}</span><span class="num">${esc(fmt(tm))}</span><span></span><span class="num">${esc(fmt(at.total * sc(at)))}</span><span></span>`
       : "";
@@ -880,7 +893,7 @@
     if (!a) return;
     edited();
     if (inp.type === "checkbox") a[f] = inp.checked;
-    else if (f === "name") a[f] = inp.value;
+    else if (f === "name" || inp.tagName === "SELECT") a[f] = inp.value;
     else if (OPTIONAL.has(f)) a[f] = inp.value;
     else a[f] = inp.value === "" ? 0 : parseFloat(inp.value);
     update();
@@ -917,9 +930,19 @@
   });
 
   list.addEventListener("click", (ev) => {
+    const modeBtn = ev.target.closest("[data-pen-mode]");
+    if (modeBtn) {
+      const [, acc] = findAcc(modeBtn);
+      if (!acc || acc.contribMode === modeBtn.dataset.penMode) return;
+      edited();
+      acc.contribMode = modeBtn.dataset.penMode;
+      update();
+      return;
+    }
     const btn = ev.target.closest("[data-act]");
     if (!btn) return;
     const [card, a] = findAcc(btn);
+    if (!a) return;
     if (btn.dataset.act === "toggle") {
       a.open = !a.open;
       card.classList.toggle("open", a.open);
@@ -1040,7 +1063,7 @@
     fireList.innerHTML = E.FIRE_TYPES.map((t) => `
       <div class="fire-row" data-key="${t.key}">
         <label class="fire-show"><input type="checkbox" data-fire-show="${t.key}" aria-label="Show ${esc(t.name)} on the chart"><span class="dash" aria-hidden="true"></span></label>
-        <div class="fire-nm"><b>${esc(t.name)} <span class="goal-chip">Your goal</span></b><span>${esc(t.blurb)}</span><span class="fire-spend"></span>
+        <div class="fire-nm"><b>${esc(t.name)} <span class="goal-chip">Your goal</span><span class="fit-chip">Good fit</span></b><span>${esc(t.blurb)}</span><span class="fire-spend"></span>
           <label class="goal-pick"><input type="radio" name="fireGoal" value="${t.key}"> Make this my goal</label></div>
         <div class="fire-need"><span class="k">Need</span><b class="v-need"></b></div>
         <div class="fire-prog"><div class="bar"><i></i></div><span class="pc"></span></div>
@@ -1096,7 +1119,12 @@
       let spend = "";
       if (t.spend !== null && t.key !== "barista") spend = `${fmt(t.spend)} a year`;
       if (t.key === "barista") spend = `${fmt(t.spend)} a year, ${fmt(t.income)} of it from part-time work${t.until ? ` until ${t.until}` : ""}`;
-      if (t.key === "coast") spend = `Grows to ${fmt(t.fullNumber)} by ${t.coastAge} at about ${(t.realGrowth * 100).toFixed(1)}% a year after inflation`;
+      if (t.key === "coast") {
+        spend = `Grows to ${fmt(t.fullNumber)} by ${t.coastAge} at about ${(t.realGrowth * 100).toFixed(1)}% a year after inflation`;
+        if (t.fit === "now") spend += `. You already have the nest egg: you could stop saving and let it grow.`;
+        else if (t.fit === "close") spend += `. You're ${Math.round(t.progress * 100)}% of the way there.`;
+      }
+      row.classList.toggle("fit", t.key === "coast" && t.fit === "now" && state.ui.fireGoal !== "coast");
       $(".fire-spend", row).textContent = spend;
       $(".v-need", row).textContent = fmt(t.number);
       const pct = Math.round(t.progress * 100);
@@ -1336,7 +1364,11 @@
     paintIncome(sim);
     paintRetireStrip(sim, retireAge);
     paintOverview(sim, refAge, sc);
+    lastIssues = state.settings.ignoreAllowances ? [] : T.allowanceIssues(sim.accounts, rows, people(), new Date());
+    paintAllowances(state.settings.ignoreAllowances ? null : lastIssues);
     paintAccountResults(sim, refAge, sc);
+    paintPensions(sim);
+    paintGross();
     paintHome(sim, sc);
 
     // ----- legend
@@ -1406,7 +1438,9 @@
     const pay = (+inc.pay || 0) + (isCouple() ? +state.settings.couple.income2.pay || 0 : 0);
     if (!pay) { box.innerHTML = `<span class="muted">Add ${isCouple() ? "your take-home pay (both of you)" : "your take-home pay"} to see your savings rate and what's left each month.</span>`; return; }
     const monthPay = pay / 12;
-    const saving = state.accounts.reduce((t, a) => t + (+a.monthly || 0), 0);
+    // a % of salary pension comes off before take-home (as on a payslip), so it's shown separately
+    const saving = state.accounts.reduce((t, a) => t + (salaryPension(a) ? 0 : +a.monthly || 0), 0);
+    const fromSalary = sim.accounts.reduce((t, a, i) => t + (salaryPension(state.accounts[i] || {}) ? a.monthly : 0), 0);
     const h = sim.home;
     const mortgageNow = h && h.owned && h.boughtAge === null && h.startLoan > 0 ? h.payment + (+state.settings.home.overpay || 0) : 0;
     const left = monthPay - saving - mortgageNow;
@@ -1415,9 +1449,130 @@
     const cell = (k, v, sub, cls = "") => `<div class="cell ${cls}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}</div>`;
     box.innerHTML =
       cell(isCouple() ? "Take-home together" : "Take-home", `${fmt(monthPay)}/mo`, `${fmt(r10.pay / r10.inflationIndex)} a year in 10 years (today's money)`) +
-      cell("Saving", `${fmt(saving)}/mo`, `${rate}% of ${isCouple() ? "your combined" : "your"} take-home`, rate >= 50 ? "good" : "") +
+      cell("Saving", `${fmt(saving)}/mo`, `${rate}% of ${isCouple() ? "your combined" : "your"} take-home` + (fromSalary > 0 ? `, plus ${fmt(fromSalary)}/mo into pensions from your salary` : ""), rate >= 50 ? "good" : "") +
       cell("Left to live on", `${fmt(left)}/mo`, mortgageNow ? `after ${fmt(mortgageNow)} mortgage` : "after saving", left < 0 ? "bad" : "");
     if (left < 0) box.insertAdjacentHTML("beforeend", `<div class="warn">You're putting away more than you take home. Check the monthly amounts on your accounts.</div>`);
+  }
+
+  // ---------- ISA & pension allowances ----------
+  let lastIssues = [];
+  const ISSUE_SHORT = {
+    isa: "Over the £20,000 ISA allowance", lisa: "Over the £4,000 Lifetime ISA limit", cashisa: "Over the £12,000 cash ISA limit",
+    pension: "Over the £60,000 pension allowance", lisaOpen: "Lifetime ISAs can only be opened before 40",
+  };
+  const people = () => ({
+    p1: { age: +state.settings.currentAge || 30 },
+    p2: isCouple() ? { age: (+state.settings.currentAge || 30) + ageGap() } : null,
+  });
+  function paintAllowances(issues) {
+    const box = $("#allowanceBox");
+    if (!state.accounts.length) { box.innerHTML = ""; return; }
+    if (issues === null) {
+      box.innerHTML = `<p class="allow-off">ISA and pension allowance checks are off. <button type="button" class="linkish" data-allow="on">Turn them back on</button></p>`;
+      return;
+    }
+    if (!issues.length) { box.innerHTML = ""; return; }
+    const whose = (o) => (isCouple() ? poss(o === "p2" ? name2() : name1()) : "Your");
+    const nowAge = (o) => people()[o] ? people()[o].age : 0;
+    const when = (is) => (is.age > nowAge(is.owner) ? ` from age ${is.age}` : "");
+    const each = isCouple() ? " Each of you has your own." : "";
+    const msg = (is) => {
+      const w = whose(is.owner);
+      if (is.kind === "isa") return `${w} ISAs get ${fmt(is.amount)} a year${when(is)}: more than the £20,000 a year you can pay into ISAs in total (cash, stocks & shares and Lifetime ISAs together).${each}`;
+      if (is.kind === "lisa") return `${w} Lifetime ISA gets ${fmt(is.amount)} a year${when(is)}: the most you can pay in is £4,000 a year (it counts towards the £20,000).${each}`;
+      if (is.kind === "cashisa") return `${w} Cash ISA gets ${fmt(is.amount)} a year${when(is)}: from 6 April 2027, under-65s can put at most £12,000 a year into cash ISAs. The rest of the £20,000 can go into stocks & shares.`;
+      if (is.kind === "pension") return `${w} pensions get ${fmt(is.amount)} a year${when(is)}: above the £60,000 annual allowance, so a tax charge could apply (unless you carry forward unused allowance).`;
+      return `${isCouple() ? (is.owner === "p2" ? name2() : name1()) + " is" : "You're"} ${nowAge(is.owner)}: a new Lifetime ISA can only be opened before you turn 40.`;
+    };
+    box.innerHTML = `<div class="allow-warn">${ico("info")}<div><b>Allowances</b><ul>${issues.map((is) => `<li>${esc(msg(is))}</li>`).join("")}</ul>
+      <p class="allow-foot">Based on ${T.RULES.taxYear} rules, which can change. Amounts include yearly payment rises. <button type="button" class="linkish" data-allow="off">Ignore these limits</button></p></div></div>`;
+  }
+  $("#allowanceBox").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-allow]");
+    if (!b) return;
+    edited();
+    state.settings.ignoreAllowances = b.dataset.allow === "off";
+    update();
+  });
+
+  // ---------- pensions: % of salary, tax relief, salary sacrifice ----------
+  const TAX_NOTE = `Tax figures are a rough guide using ${T.RULES.taxYear} rates for England, Wales and Northern Ireland (Scotland's income tax differs). Check your payslip or pension provider.`;
+  const LINKS = {
+    sacrifice: `<a href="https://www.gov.uk/workplace-pensions/what-you-your-employer-and-the-government-pay" target="_blank" rel="noopener">how salary sacrifice works (GOV.UK)</a>, or ask <a href="https://www.moneyhelper.org.uk" target="_blank" rel="noopener">MoneyHelper</a> for free guidance`,
+    relief: `<a href="https://www.gov.uk/tax-on-your-private-pension/pension-tax-relief" target="_blank" rel="noopener">pension tax relief (GOV.UK)</a>`,
+    claim: `<a href="https://www.gov.uk/tax-on-your-private-pension/pension-tax-relief" target="_blank" rel="noopener">how to claim it (GOV.UK)</a>`,
+  };
+  function paintPensions(sim) {
+    const sal = E.salaries(state.accounts, state.settings);
+    list.querySelectorAll(".account").forEach((card) => {
+      const i = state.accounts.findIndex((x) => x.id === +card.dataset.id);
+      const a = state.accounts[i];
+      const r = sim.accounts[i];
+      const box = $(".pen-box", card);
+      if (!a || !r) return;
+      const isPension = a.type === "pension";
+      const who = a.owner === "p2" && sal.p2 ? sal.p2 : sal.p1;
+      const band = who.gross > 0 ? T.band(who.gross) : "none";
+      const sipHigh = a.type === "sipp" && (band === "higher" || band === "additional" || band === "allowance-taper");
+      box.hidden = !isPension && !sipHigh;
+      const salary = salaryPension(a);
+      $(".pen-head", card).hidden = !isPension;
+      $(".pen-fields", card).hidden = !salary;
+      card.querySelectorAll("[data-pen-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.penMode === (salary ? "salary" : "amount"))));
+      // with % of salary, the monthly amount and bonus come from the plan
+      for (const f of ["monthly", "bonus", "bonusCap", "contribGrowth"]) {
+        const inp = $(`[data-field="${f}"]`, card);
+        if (!inp) continue;
+        inp.disabled = salary || (f === "contribGrowth" && !!state.settings.income.followPay);
+        if (salary && f === "monthly") inp.value = Math.round(r.monthly);
+        else if (salary && (f === "bonus" || f === "bonusCap")) inp.value = "";
+        else if (document.activeElement !== inp) inp.value = a[f] ?? "";
+        inp.title = salary ? "Worked out from your salary (see Payments above)" : f === "contribGrowth" && state.settings.income.followPay ? "Following your pay (see Income)" : "";
+      }
+      const sum = $(".pen-sum", card);
+      if (sipHigh) {
+        const rate = band === "higher" ? 20 : 25;
+        sum.innerHTML = `<p class="tip">${ico("info")}<span>As a ${band === "higher" ? "higher" : "higher/additional"}-rate taxpayer you can claim up to ${rate}% more tax relief on what you pay into a SIPP through Self Assessment. It isn't added here: ${LINKS.claim}.</span></p><p class="tax-note">${esc(TAX_NOTE)}</p>`;
+        return;
+      }
+      if (!isPension) return;
+      if (!salary) {
+        sum.innerHTML = `<p class="hint">Count everything going in each month. Or switch to <b>% of salary</b> to work out tax relief, your employer's share, and whether salary sacrifice would save you money.</p>`;
+        return;
+      }
+      if (!(who.gross > 0)) {
+        sum.innerHTML = `<p class="warn">Add ${a.owner === "p2" && isCouple() ? esc(poss(name2())) : "your"} pay under <b>Income</b> to work this out.</p>`;
+        return;
+      }
+      const p = r.plan;
+      const m = (v) => fmt(v / 12);
+      const method = { ras: "relief at source", net: "net pay", sacrifice: "salary sacrifice" }[p.method];
+      let html = `<p class="pen-line">On a salary of <b>${fmt(who.gross)}</b>${who.estimated ? " (estimated from take-home)" : ""}${a.penBasis === "qualifying" ? `, ${fmt(p.base)} of it qualifying` : ""}:</p>
+        <div class="pen-cells">
+          <div><span>You pay</span><b>${m(p.cost)}</b><small>from take-home</small></div>
+          <div><span>Tax relief${p.method === "sacrifice" ? " + NI" : ""}</span><b>${m(p.relief)}</b><small>${method}</small></div>
+          <div><span>Employer</span><b>${m(p.employer)}</b><small>${a.penEmployer}%</small></div>
+          <div class="tot"><span>Into pension</span><b>${m(p.intoPot)}</b><small>a month</small></div>
+        </div>`;
+      if (p.claimable > 1) html += `<p class="tip">${ico("info")}<span>You're a higher-rate taxpayer, so you can claim about <b>${fmt(p.claimable)}</b> a year more back through Self Assessment. It isn't included above: ${LINKS.claim}.</span></p>`;
+      if (p.sacrificeSaving > 1) {
+        const capped = p.sacrificeSavingAfterCap < p.sacrificeSaving - 1
+          ? ` From April 2029 only the first £2,000 a year you sacrifice is free of National Insurance, which brings it to about ${fmt(p.sacrificeSavingAfterCap)}.` : "";
+        html += `<p class="tip good">${ico("piggy-bank")}<span><b>Salary sacrifice could save you about ${fmt(p.sacrificeSaving)} a year</b> (${m(p.sacrificeSaving)} a month) for the same amount into your pension, mostly National Insurance, if your employer offers it.${esc(capped)} It lowers your official salary, which can affect things like mortgage applications and some benefits: ${LINKS.sacrifice}.</span></p>`;
+      }
+      html += `<p class="tax-note">${esc(TAX_NOTE)} More on ${LINKS.relief}.</p>`;
+      sum.innerHTML = html;
+    });
+  }
+  function paintGross() {
+    const sal = E.salaries(state.accounts, state.settings);
+    const show = (el, inp, who) => {
+      if (!el || !inp) return;
+      inp.placeholder = who && who.estimated ? `about ${fmt(who.gross)}` : "worked out from take-home";
+      el.textContent = who && who.estimated ? "optional: estimated from take-home" : "optional, for pension tax relief";
+    };
+    show($("#grossNote"), $('[data-income="gross"]'), sal.p1);
+    show($("#grossNote2"), $('[data-couple-inc="gross"]'), sal.p2);
   }
 
   function paintAccountResults(sim, refAge, sc) {
@@ -1446,6 +1601,7 @@
       if (a.cashOutToHome && !blank(a.cashOutAge) && !state.settings.home.enabled) {
         bits.push(`<span class="warn">No home set up, so this money is just spent</span>`);
       }
+      for (const is of lastIssues) if (is.accounts.includes(i)) bits.push(`<span class="warn">${esc(ISSUE_SHORT[is.kind])}</span>`);
       bits.push(`At ${end.age}: <b>${fmt(end.balances[i] * sc(end))}</b>`);
       $(".acc-result", card).innerHTML = bits.map((b) => `<span>${b}</span>`).join("");
     });

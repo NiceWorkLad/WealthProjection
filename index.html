@@ -52,6 +52,7 @@
         </div>
         <div id="overview" class="overview"></div>
         <div id="ovTotal" class="ov-total"></div>
+        <div id="allowanceBox" class="allowance" aria-live="polite"></div>
       </section>
 
       <section class="panel">
@@ -137,8 +138,11 @@
       <section class="panel" id="incomePanel">
         <h2><svg data-icon="briefcase"></svg>Income</h2>
         <div class="grid4">
-          <label class="field span2">Take-home pay / yr <small>after tax, today</small>
+          <label class="field span2">Take-home pay / yr <small>after tax and pension, as on your payslip</small>
             <span class="money"><span class="cur"></span><input type="number" data-income="pay" min="0" step="500" placeholder="0"></span>
+          </label>
+          <label class="field span2">Salary before tax / yr <small id="grossNote">optional, for pension tax relief</small>
+            <span class="money"><span class="cur"></span><input type="number" data-income="gross" min="0" step="500" placeholder="worked out from take-home"></span>
           </label>
           <label class="field span2">How your pay grows
             <select data-income="scale" id="scaleSelect"></select>
@@ -156,6 +160,9 @@
           <div class="grid4">
             <label class="field span2">Take-home pay / yr
               <span class="money"><span class="cur"></span><input type="number" data-couple-inc="pay" min="0" step="500" placeholder="0"></span>
+            </label>
+            <label class="field span2">Salary before tax / yr <small id="grossNote2">optional</small>
+              <span class="money"><span class="cur"></span><input type="number" data-couple-inc="gross" min="0" step="500" placeholder="worked out from take-home"></span>
             </label>
             <label class="field span2">How their pay grows
               <select data-couple-inc="scale" id="scaleSelect2"></select>
@@ -350,6 +357,38 @@
       <div class="acc-body">
         <p class="owner-note hint" hidden></p>
 
+      <div class="pen-box" hidden>
+        <div class="pen-head">
+          <span class="cap">Payments</span>
+          <div class="seg" role="group" aria-label="How payments are set">
+            <button type="button" data-pen-mode="amount" aria-pressed="true">£ a month</button>
+            <button type="button" data-pen-mode="salary" aria-pressed="false">% of salary</button>
+          </div>
+        </div>
+        <div class="grid4 pen-fields">
+          <label class="field">You pay %
+            <input type="number" data-field="penYou" min="0" max="100" step="0.5">
+          </label>
+          <label class="field">Employer pays %
+            <input type="number" data-field="penEmployer" min="0" max="100" step="0.5">
+          </label>
+          <label class="field">How you pay in
+            <select data-field="penMethod">
+              <option value="ras">Relief at source</option>
+              <option value="net">Net pay</option>
+              <option value="sacrifice">Salary sacrifice</option>
+            </select>
+          </label>
+          <label class="field">Worked out on
+            <select data-field="penBasis">
+              <option value="qualifying">Qualifying earnings</option>
+              <option value="full">All of my salary</option>
+            </select>
+          </label>
+        </div>
+        <div class="pen-sum"></div>
+      </div>
+
       <div class="grid4">
         <label class="field">Balance
           <span class="money"><span class="cur"></span><input type="number" data-field="balance" min="0" step="100"></span>
@@ -442,6 +481,7 @@
   </dialog>
 
   <script src="js/icons.js"></script>
+  <script src="js/tax.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/groups.js"></script>
   <script src="js/chart.js"></script>

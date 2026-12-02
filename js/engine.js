@@ -19,11 +19,13 @@
  */
 (function (root) {
   "use strict";
+  const Tax = typeof module !== "undefined" && module.exports ? require("./tax.js") : root.WealthTax;
 
   // Starting values per account type. Rates are nominal annual %.
   // These are sensible defaults, not advice — every field is editable.
   const PRESETS = {
     isa: { label: "Stocks & Shares ISA", growth: 7, fee: 0.15 },
+    cashisa: { label: "Cash ISA", growth: 3.5, fee: 0 },
     lisa: {
       label: "Lifetime ISA", growth: 7, fee: 0.15, bonus: 25, bonusCap: 4000,
       stopAge: 50, accessAge: 60, earlyPenalty: 25, cashOutToHome: true,
@@ -68,6 +70,7 @@
   /** Normalise a raw account (from the UI or an imported file). */
   function normaliseAccount(a) {
     return {
+      type: String(a.type || "custom"),
       name: String(a.name || "Account"),
       balance: Math.max(0, num(a.balance)),
       monthly: Math.max(0, num(a.monthly)),
@@ -86,6 +89,12 @@
       cashOutAmount: optNum(a.cashOutAmount), // today's money; null = everything
       cashOutToHome: a.cashOutToHome === true,
       earlyPenalty: Math.max(0, num(a.earlyPenalty)), // % lost cashing out before accessAge (not for a home)
+      // workplace pension set as a % of salary: payments, employer and tax relief worked out from pay
+      contribMode: a.contribMode === "salary" && (a.type === "pension" || a.type === undefined) ? "salary" : "amount",
+      penYou: Math.max(0, num(a.penYou, 5)),
+      penEmployer: Math.max(0, num(a.penEmployer, 3)),
+      penMethod: ["ras", "net", "sacrifice"].includes(a.penMethod) ? a.penMethod : "ras",
+      penBasis: a.penBasis === "full" ? "full" : "qualifying",
     };
   }
 
@@ -152,9 +161,37 @@
     const later = scale === "custom" ? custom : scale === "flat" ? inflation : P.later;
     return {
       pay: Math.max(0, num(i.pay)), // take-home pay per year, today
+      gross: optNum(i.gross) === null ? null : Math.max(0, optNum(i.gross)), // salary before tax, if given
       scale, fast, later, fastYears: scale === "custom" || scale === "flat" ? 0 : P.fastYears,
       followPay: i.followPay === true, // contributions rise with pay instead of each account's own rate
     };
+  }
+
+  /**
+   * Salary before tax for you and your partner (today's money): what was entered, or an estimate
+   * from take-home pay (which is after any % of salary pension, as on a payslip).
+   */
+  function salaries(accounts, s) {
+    const plansOf = (o) => accounts.filter((a) => a.contribMode === "salary" && (o === "p2" ? a.owner === "p2" : a.owner !== "p2"))
+      .map((a) => ({ youPct: a.penYou, employerPct: a.penEmployer, method: a.penMethod, basis: a.penBasis }));
+    const one = (inc, o) => {
+      if (!inc) return { gross: 0, estimated: false };
+      if (inc.gross !== null && inc.gross > 0) return { gross: inc.gross, estimated: false };
+      return { gross: Tax.grossFromTakeHome(inc.pay, plansOf(o)), estimated: inc.pay > 0 };
+    };
+    return { p1: one(s.income, "p1"), p2: s.couple.enabled ? one(s.couple.income, "p2") : null };
+  }
+
+  /** Accounts with % of salary pensions turned into a monthly amount (bonus 0: relief and employer are in it). */
+  function resolveAccounts(accounts, s) {
+    if (!accounts.some((a) => a.contribMode === "salary")) return accounts;
+    const sal = salaries(accounts, s);
+    return accounts.map((a) => {
+      if (a.contribMode !== "salary") return a;
+      const who = a.owner === "p2" && sal.p2 ? sal.p2 : sal.p1;
+      const plan = Tax.pensionPlan(who.gross, { youPct: a.penYou, employerPct: a.penEmployer, method: a.penMethod, basis: a.penBasis });
+      return { ...a, monthly: plan.intoPot / 12, bonus: 0, bonusCap: null, plan, gross: who.gross };
+    });
   }
 
   /** Pay multiplier after n whole years (1 now). */
@@ -191,8 +228,8 @@
   function simulate(rawAccounts, rawSettings, retireAge, opts = {}) {
     // opts.stopContribAge: stop paying in from this age without starting drawdown (Coast FIRE)
     const stopContribAge = opts.stopContribAge === undefined ? null : opts.stopContribAge;
-    const accounts = rawAccounts.map(normaliseAccount);
     const s = normaliseSettings(rawSettings);
+    const accounts = resolveAccounts(rawAccounts.map(normaliseAccount), s);
     const months = (s.endAge - s.currentAge) * 12;
 
     const monthlyRate = accounts.map((a) => Math.pow(1 + (a.growth - a.fee) / 100, 1 / 12) - 1);
@@ -243,6 +280,7 @@
       return {
         contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
         mortgagePaid: 0, cashOut: 0, pay: 0, pay1: 0, pay2: 0, bonusUsed: accounts.map(() => 0),
+        contribByAcc: accounts.map(() => 0), bonusByAcc: accounts.map(() => 0),
       };
     }
 
@@ -261,6 +299,7 @@
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
         otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
         cashOut: yr.cashOut, pay: yr.pay, pay1: yr.pay1, pay2: yr.pay2,
+        contribs: yr.contribByAcc.slice(), bonusByAcc: yr.bonusByAcc.slice(),
         partnerAge: s.couple.enabled ? age + s.couple.ageGap : null,
       };
     }
@@ -348,7 +387,8 @@
           const a = accounts[i];
           if (closed[i] || a.monthly <= 0) continue;
           if (a.stopAge !== null && age + off[i] >= a.stopAge) continue;
-          const c = a.monthly * (s.income.followPay ? payFactor(incomeOf(i), yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
+          const followsPay = s.income.followPay || a.contribMode === "salary"; // % of salary grows with pay
+          const c = a.monthly * (followsPay ? payFactor(incomeOf(i), yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
           let eligible = c;
           if (a.bonusCap !== null) {
             eligible = Math.max(0, Math.min(c, a.bonusCap - yr.bonusUsed[i]));
@@ -359,6 +399,8 @@
           paid[i] += c + bonus;
           yr.contributions += c;
           yr.bonuses += bonus;
+          yr.contribByAcc[i] += c;
+          yr.bonusByAcc[i] += bonus;
           totals.contributions += c;
           totals.bonuses += bonus;
           accountTotals[i].contributions += c;
@@ -484,13 +526,13 @@
   // ---------------------------------------------------------------------------
   const FIRE_DEFAULTS = { leanSpend: "", chubbySpend: "", fatSpend: "", baristaIncome: 12000, baristaUntil: 67, coastAge: 60 };
   const FIRE_TYPES = [
+    { key: "none", name: "No FIRE", blurb: "Normal retirement: work until State Pension age, then see what your savings give you." },
     { key: "lean", name: "Lean FIRE", blurb: "A bare-bones budget: essentials only." },
     { key: "fire", name: "FIRE", blurb: "Your normal spending, from savings alone." },
     { key: "chubby", name: "Chubby FIRE", blurb: "Comfortable: room for treats and travel." },
     { key: "fat", name: "Fat FIRE", blurb: "Lavish: spend freely without worrying." },
     { key: "barista", name: "Barista FIRE", blurb: "Part-time work covers some spending until a set age, so you need less saved." },
     { key: "coast", name: "Coast FIRE", blurb: "Stop saving: growth alone reaches your FIRE number by your coast age. Work just covers today's bills." },
-    { key: "none", name: "No FIRE", blurb: "Normal retirement: work until State Pension age, then see what your savings give you." },
   ];
 
   /** State Pension age: when your later income starts, or 67. In your age. */
@@ -514,7 +556,7 @@
   /** Blended real growth of what you hold today (falls back to what you pay into). */
   function blendedRealGrowth(rawAccounts, rawSettings) {
     const s = normaliseSettings(rawSettings);
-    const accs = rawAccounts.map(normaliseAccount).filter((a) => a.includeInDrawdown);
+    const accs = resolveAccounts(rawAccounts.map(normaliseAccount), s).filter((a) => a.includeInDrawdown);
     let w = accs.reduce((t, a) => t + a.balance, 0);
     let g = w > 0 ? accs.reduce((t, a) => t + a.balance * (a.growth - a.fee), 0) / w : null;
     if (g === null) {
@@ -598,6 +640,8 @@
         o.stopAge = o.reachedAge;
       }
       o.progress = o.number > 0 ? investedNow / o.number : 1;
+      // Coast FIRE is worth pointing out when the nest egg is already there (or nearly)
+      if (t.key === "coast") o.fit = o.progress >= 1 ? "now" : o.progress >= 0.8 ? "close" : null;
       out.push(o);
     }
     return out;
@@ -607,7 +651,9 @@
     PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment,
     fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
     spaAge: (raw) => spaAge(raw, normaliseSettings(raw)),
-    normaliseAccount, normaliseSettings,
+    normaliseAccount, normaliseSettings, Tax,
+    salaries: (rawAccounts, rawSettings) => salaries(rawAccounts.map(normaliseAccount), normaliseSettings(rawSettings)),
+    resolveAccounts: (rawAccounts, rawSettings) => resolveAccounts(rawAccounts.map(normaliseAccount), normaliseSettings(rawSettings)),
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

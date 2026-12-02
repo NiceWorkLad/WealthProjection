@@ -32,6 +32,37 @@ Each account has:
 | Cash out at age / amount | Take all of it (closes the account) or a set amount at an age, e.g. using the LISA for a house |
 | Towards home | Cashed-out money becomes the house deposit, or pays down the mortgage if you already own |
 
+### ISA and pension allowances
+
+The Overview checks each person's payments against the UK allowances, year by year (payment rises included),
+and says which account and from what age:
+
+- **£20,000 a year across all ISAs** (Cash, Stocks & Shares and Lifetime ISAs together). Each person has their own,
+  so a couple gets £40,000 between them.
+- **£4,000 a year into a Lifetime ISA**, which can only be opened before 40.
+- **£12,000 a year into cash ISAs** for under-65s, from 6 April 2027.
+- **£60,000 a year into pensions** (the annual allowance; carry forward and the high-earner taper aren't modelled).
+
+The account cards show the same warnings. **Ignore these limits** turns the checks off (and **Turn them back on** brings
+them back). The projection itself isn't capped: it warns, it doesn't move your money.
+
+### Workplace pensions as a % of salary
+
+A workplace pension's payments can be **£ a month** (everything going in) or **% of salary**: what you pay, what your
+employer pays, how you pay in (**relief at source**, **net pay** or **salary sacrifice**) and whether it's worked out on
+**qualifying earnings** (£6,240 to £50,270, the auto-enrolment default) or all your salary. The card then shows what it
+costs you from take-home, the tax relief, the employer's share and the total going in, and the payments rise with your pay.
+
+It needs your salary before tax (Income). Leave it blank and it's estimated from take-home pay, which is taken to be after
+tax and pension, as on a payslip. The card also says:
+
+- if **salary sacrifice** would save money for the same amount going in (mostly National Insurance), including the
+  £2,000 a year cap on NI-free sacrifice from April 2029, with links to GOV.UK and MoneyHelper;
+- if you're a **higher-rate taxpayer** and can claim more relief through Self Assessment (relief at source, and SIPPs).
+
+Tax figures are rough: 2026/27 rates for England, Wales and Northern Ireland, worked out yearly. Scotland's bands,
+student loans, tax codes and benefits in kind aren't included, and the app says so wherever it shows them.
+
 ### Home & mortgage
 
 Optional. The panel leads with the three numbers that matter: **house price**, **deposit** and
@@ -73,7 +104,7 @@ both or neither. With equity off, the bands above zero are just your investments
 
 ## Not modelled (yet)
 
-Tax on withdrawals, market volatility / sequence risk, ISA/pension annual allowances, other debts (car, student loan), remortgaging at a new rate.
+Tax on withdrawals, market volatility / sequence risk, other debts (car, student loan), remortgaging at a new rate.
 
 ## FIRE types
 
@@ -83,13 +114,17 @@ and the earliest age you could stop.
 
 | Type | What it means | Default |
 |---|---|---|
+| No FIRE | Normal retirement: work until State Pension age, then see your pot, the safe income it gives (with the State Pension) and whether it covers your spending | State Pension age (67) |
 | Lean FIRE | A bare-bones budget | 70% of your spending |
 | FIRE | Your normal spending | your spending |
 | Chubby FIRE | Comfortable, with room for treats | 150% |
 | Fat FIRE | Lavish | 200% |
 | Barista FIRE | Part-time work covers some spending until an age, so you need less saved. "Part-time from" is the earliest you could switch | £12,000/yr until 67 |
 | Coast FIRE | Stop saving: growth alone reaches your FIRE number by your coast age; work only covers today's bills. "Coasting from" is the earliest you could stop paying in | coast to 60 |
-| No FIRE | Normal retirement: work until State Pension age, then see your pot, the safe income it gives (with the State Pension) and whether it covers your spending | State Pension age (67) |
+
+No FIRE is listed first, in the panel and the walkthrough. When what you've already invested is enough to coast
+(growth alone gets you to your FIRE number by your coast age), Coast FIRE is marked **Good fit**, and the walkthrough
+moves it up to second place. At 80% or more it says how close you are.
 
 All of it is adjustable under **Adjust**. Tick any type to draw it on the chart as a labelled dashed
 line (Coast FIRE is a rising curve: what you'd need at each age to coast). Targets count investments
@@ -238,11 +273,12 @@ quickhost deploy NiceWorkLad/WealthProjection   # → https://wealth-projection.
 ## Development
 
 ```sh
-npm test          # node --test: engine, groups and feedback API tests
+npm test          # node --test: engine, tax, groups and feedback API tests
 python3 -m http.server   # or just open index.html
 ```
 
 - `js/engine.js`: pure projection maths (works in Node and the browser)
+- `js/tax.js`: rough UK income tax, NI, pension relief and the ISA / pension allowance checks (pure, tested)
 - `js/icons.js`: the few Lucide icons used, embedded
 - `fonts/`: Atkinson Hyperlegible (SIL OFL) and the Lucide licence (ISC)
 - `js/wizard.js`: the step-by-step walkthrough

@@ -565,6 +565,15 @@ tr.short td:first-child { box-shadow: inset .3em 0 0 var(--accent); }
 .dep-list .amt { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dep-list .note { font-size: 12px; color: var(--muted); font-weight: 400; }
 .dep-list .empty-li { color: var(--muted); font-size: 13px; }
+.dep-list li { flex-wrap: wrap; }
+.dep-use { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.dep-use[hidden] { display: none; }
+.buy-costs { margin-top: 12px; }
+.buy-costs .grid4 { margin-top: 10px; }
+.buy-costs .switch small, .buy-costs .field.check small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.buy-costs [hidden] { display: none; }
+.dep-list .dep-use input { width: 5.5em; height: auto; padding: 4px 6px; accent-color: auto; font: inherit; color: var(--fg); background: var(--chrome); border: 1px solid var(--line); }
+.dep-use select { padding: 4px 6px; font: inherit; color: var(--fg); background: var(--chrome); border: 1px solid var(--line); }
 .dep-total { align-self: end; padding: 8px 12px; border-left: .4em solid var(--fg); background: var(--chrome-2); font-size: 13px; color: var(--muted); }
 .dep-total b { display: block; color: var(--fg); font-size: 19px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 #homeWarn:empty { display: none; }

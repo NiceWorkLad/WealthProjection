@@ -130,15 +130,19 @@
         type: e.type, name: e.name || P.label, fee: P.fee, contribGrowth: 0,
         bonus: P.bonus, bonusCap: P.bonusCap ?? "", stopAge: P.stopAge ?? "", accessAge: P.accessAge ?? "",
         earlyPenalty: P.earlyPenalty, includeInDrawdown: P.includeInDrawdown,
-        cashOutAge: "", cashOutAmount: "", cashOutToHome: P.cashOutToHome,
+        cashOutAge: "", cashOutAmount: "", cashOutPct: "", cashOutToHome: P.cashOutToHome,
       };
       const a = { ...base, balance: num(e.balance) ?? 0, monthly: num(e.monthly) ?? 0, growth: num(e.growth) ?? (e.orig ? e.orig.growth : P.growth) };
       a.owner = d.couple ? e.owner || "p1" : "p1";
       if (!e.orig) a.name = accName(e);
       const off = d.couple && a.owner === "p2" ? (num(d.age2) ?? d.currentAge) - d.currentAge : 0;
       const forHome = d.home === "buy" && d.depositFrom.includes(e.k);
-      if (forHome) { a.cashOutToHome = true; a.cashOutAge = d.buyAge + off; a.cashOutAmount = ""; }
-      else if (e.orig && api().paysDeposit(e.orig)) { a.cashOutToHome = P.cashOutToHome; a.cashOutAge = ""; a.cashOutAmount = ""; }
+      if (forHome) {
+        a.cashOutToHome = true; a.cashOutAge = d.buyAge + off;
+        // keep a share or amount already chosen in Your plan
+        if (!(e.orig && api().paysDeposit(e.orig))) { a.cashOutAmount = ""; a.cashOutPct = ""; }
+      }
+      else if (e.orig && api().paysDeposit(e.orig)) { a.cashOutToHome = P.cashOutToHome; a.cashOutAge = ""; a.cashOutAmount = ""; a.cashOutPct = ""; }
       return a;
     });
   }

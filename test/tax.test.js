@@ -82,3 +82,13 @@ test("allowances: cash ISA £12k for under-65s from April 2027, and opening a LI
   assert.equal(cash.age, 46); // the first plan year that starts after 6 April 2027
   assert.ok(issues.some((i) => i.kind === "lisaOpen"));
 });
+
+test("Stamp Duty (England and NI, from April 2025), standard and first-time buyer", () => {
+  near(T.stampDuty(125000), 0);
+  near(T.stampDuty(250000), 2500);
+  near(T.stampDuty(300000), 5000);
+  near(T.stampDuty(1000000), 2500 + 33750 + 7500);
+  near(T.stampDuty(300000, true), 0);
+  near(T.stampDuty(400000, true), 5000);
+  near(T.stampDuty(550000, true), T.stampDuty(550000)); // over £500k: no relief
+});

@@ -5,13 +5,13 @@
  * yearly contribution increases, a bonus/match on contributions (optionally
  * capped per year), an age when contributions stop and an age when the money
  * becomes accessible. An account can be cashed out at an age — all of it
- * (which closes the account) or a set amount — either spent or put towards a
+ * (which closes the account), a set amount or a share (%) — either spent or put towards a
  * home. After retirement, spending is withdrawn from accessible accounts in
  * list order.
  *
  * An optional home carries a repayment mortgage (debt). It can be owned already
  * or bought at an age, with the deposit coming from cashed-out accounts plus
- * any extra cash. Mortgage payments come from salary while working and are
+ * any extra cash, less any buying costs (Stamp Duty and fees). Mortgage payments come from salary while working and are
  * added to spending once retired.
  *
  * Works as a classic <script> (attaches window.WealthEngine) and in Node
@@ -86,7 +86,9 @@
       // whose account: "p1" (you), "p2" (partner) or "joint". Its ages (stop paying in,
       // accessible from, cash out) are the owner's ages; joint accounts use yours.
       owner: a.owner === "p2" || a.owner === "joint" ? a.owner : "p1",
-      cashOutAmount: optNum(a.cashOutAmount), // today's money; null = everything
+      cashOutAmount: optNum(a.cashOutAmount), // today's money; null = everything (or cashOutPct)
+      // share of the balance to take, 1–100%. Used when no amount is set; null or 100 = everything.
+      cashOutPct: (() => { const p = optNum(a.cashOutPct); return p === null || p >= 100 ? null : Math.max(0, p); })(),
       cashOutToHome: a.cashOutToHome === true,
       earlyPenalty: Math.max(0, num(a.earlyPenalty)), // % lost cashing out before accessAge (not for a home)
       // workplace pension set as a % of salary: payments, employer and tax relief worked out from pay
@@ -105,6 +107,10 @@
       price: Math.max(0, num(h.price)), // today's money (or current value if owned)
       growth: num(h.growth, 3),
       extraDeposit: Math.max(0, num(h.extraDeposit)), // today's money, cash from outside the accounts
+      // buying costs, paid from the deposit money: Stamp Duty (worked out) plus fees (today's money)
+      costs: h.costs === true,
+      firstTime: h.firstTime !== false,
+      otherCosts: Math.max(0, num(h.otherCosts, 3000)),
       loan: Math.max(0, num(h.loan)), // outstanding mortgage, when already owned
       rate: Math.max(0, num(h.rate, 4.5)),
       termYears: Math.max(1, num(h.termYears, 25)),
@@ -259,6 +265,7 @@
     const home = {
       owned: false, value: 0, loan: 0, payment: 0, depositPool: 0,
       boughtAge: null, price: 0, deposit: 0, startLoan: 0, paidOffAge: null,
+      stampDuty: 0, fees: 0, costsUnpaid: 0,
       interestPaid: 0, monthlyHomeGrowth: H ? Math.pow(1 + H.growth / 100, 1 / 12) : 1,
       priceTrack: H ? H.price : 0,
     };
@@ -332,8 +339,10 @@
         const a = accounts[i];
         if (cashedOut[i] || a.cashOutAge === null || age + off[i] < a.cashOutAge) continue;
         cashedOut[i] = true;
-        const all = a.cashOutAmount === null;
-        const amount = all ? bal[i] : Math.min(bal[i], a.cashOutAmount * inflationIndex);
+        const before = bal[i];
+        const all = a.cashOutAmount === null && a.cashOutPct === null;
+        const amount = a.cashOutAmount !== null ? Math.min(bal[i], a.cashOutAmount * inflationIndex)
+          : a.cashOutPct !== null ? bal[i] * (a.cashOutPct / 100) : bal[i];
         takeOut(i, amount);
         if (all) { closed[i] = true; paid[i] = 0; }
         let net = amount;
@@ -349,13 +358,20 @@
         let leftover = 0;
         if (forHome) leftover = toHome(net, age);
         if (leftover > 0) bal[i] += leftover; // overpaid a mortgage that was nearly gone — keep it
-        events.push({ age: Math.round(age * 12) / 12, type: "cashout", account: i, amount, net, toHome: !!forHome, closed: all });
+        events.push({ age: Math.round(age * 12) / 12, type: "cashout", account: i, amount, net, before, left: bal[i], real: amount / inflationIndex, toHome: !!forHome, closed: all });
       }
 
       // 3. buy the home
       if (H && !home.owned && H.buyAge !== null && age >= H.buyAge) {
         const price = home.priceTrack;
-        const deposit = home.depositPool + H.extraDeposit * inflationIndex;
+        const funds = home.depositPool + H.extraDeposit * inflationIndex;
+        if (H.costs) {
+          home.stampDuty = Tax.stampDuty(price, H.firstTime);
+          home.fees = H.otherCosts * inflationIndex;
+        }
+        const costs = home.stampDuty + home.fees;
+        home.costsUnpaid = Math.max(0, costs - funds); // not enough saved to pay them
+        const deposit = Math.max(0, funds - costs);
         home.owned = true;
         home.value = price;
         home.price = price;
@@ -484,6 +500,7 @@
       paidOffAge: home.paidOffAge,
       interestPaid: home.interestPaid,
       pendingDeposit: home.owned ? 0 : home.depositPool,
+      stampDuty: home.stampDuty, fees: home.fees, costsUnpaid: home.costsUnpaid,
     } : null;
 
     return { rows, ranOutAge, totals, accountTotals, home: homeSummary, events, settings: s, accounts };

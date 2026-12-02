@@ -29,7 +29,7 @@ Each account has:
 | Accessible from age | Locked until then (pension 57, LISA 60). Drawdown skips it until it unlocks |
 | Early exit penalty % | Lost if you cash out before the access age, unless it's for a home (LISA: 25%) |
 | Spend from this in retirement | Untick for things you won't sell |
-| Cash out at age / amount | Take all of it (closes the account) or a set amount at an age, e.g. using the LISA for a house |
+| Cash out at age / amount / share % | Take all of it (closes the account), a set amount, or a share (e.g. 50%) at an age, e.g. using the LISA for a house. A part cash-out leaves the rest invested |
 | Towards home | Cashed-out money becomes the house deposit, or pays down the mortgage if you already own |
 
 ### ISA and pension allowances
@@ -69,8 +69,11 @@ Optional. The panel leads with the three numbers that matter: **house price**, *
 **monthly payment**, then the mortgage, the age you're mortgage-free and the interest paid.
 
 - **I'm buying one**: buying age, price in today's money (rising with house prices until then), the
-  accounts that pay the deposit (tick them; they're cashed out when you buy, and a Lifetime ISA is
+  accounts that pay the deposit (tick them, then choose all of each, a %, or a set amount; they're cashed out when you buy, and a Lifetime ISA is
   allowed even though it's otherwise locked), plus any cash from elsewhere.
+  Optionally **include buying costs**: Stamp Duty (England and NI rates from April 2025, with
+  first-time buyer relief up to £500,000) plus solicitor, survey and mortgage fees (£3,000 by default,
+  in today's money). They're paid from the deposit money, so the deposit and mortgage reflect them.
 - **I own one now**: value now and mortgage left.
 - **Mortgage**: either set the term (the payment is worked out), or enter the monthly payment you
   already pay (the term is however long it takes). Overpayments shorten it, either for the whole

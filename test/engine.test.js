@@ -350,3 +350,32 @@ test("net contributions: start balance plus payments and bonus, withdrawals take
   close(d.rows[1].paid[0], 5000);
   close(d.rows[1].balances[0], 5000);
 });
+
+test("deposit: cash out a share (%) of an account, the rest stays invested", () => {
+  const settings = { currentAge: 30, endAge: 40, inflation: 0, home: { enabled: true, buyAge: 33, price: 200000, growth: 0 } };
+  const acc = (extra) => ({ type: "lisa", balance: 20000, monthly: 0, growth: 0, fee: 0, cashOutAge: 33, cashOutToHome: true, ...extra });
+  const half = E.simulate([acc({ cashOutPct: 50 }), { type: "isa", balance: 10000, growth: 0, fee: 0, cashOutAge: 33, cashOutToHome: true, cashOutAmount: 2500 }], settings, null);
+  close(half.home.deposit, 12500, 1);
+  const ev = half.events.find((e) => e.type === "cashout" && e.account === 0);
+  assert.equal(ev.closed, false);
+  close(ev.left, 10000);
+  close(half.rows[half.rows.length - 1].balances[0], 10000);
+  // 100% (or blank) takes all of it and closes the account
+  const all = E.simulate([acc({ cashOutPct: 100 })], settings, null);
+  close(all.home.deposit, 20000);
+  assert.equal(all.events.find((e) => e.type === "cashout").closed, true);
+});
+
+test("buying costs (Stamp Duty + fees) come out of the deposit money", () => {
+  const settings = { currentAge: 30, endAge: 40, inflation: 0, home: { enabled: true, buyAge: 31, price: 300000, growth: 0, extraDeposit: 40000, costs: true, firstTime: false, otherCosts: 3000 } };
+  const sim = E.simulate([], settings, null);
+  close(sim.home.stampDuty, 5000);
+  close(sim.home.fees, 3000);
+  close(sim.home.deposit, 32000);
+  close(sim.home.startLoan, 268000);
+  const short = E.simulate([], { ...settings, home: { ...settings.home, extraDeposit: 5000 } }, null);
+  close(short.home.deposit, 0);
+  close(short.home.costsUnpaid, 3000);
+  const off = E.simulate([], { ...settings, home: { ...settings.home, costs: false } }, null);
+  close(off.home.deposit, 40000);
+});

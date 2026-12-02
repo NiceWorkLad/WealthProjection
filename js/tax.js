@@ -23,6 +23,9 @@
     cashIsaAllowance: 12000, cashIsaFrom: "2027-04-06", cashIsaOverAge: 65, // under-65s from April 2027
     pensionAnnualAllowance: 60000,
     sacrificeNiCap: 2000, sacrificeNiCapFrom: "2029-04-06", // only the first £2,000 a year NI-free from April 2029
+    // Stamp Duty Land Tax (England and Northern Ireland) on a main home, from 1 April 2025: [band top, rate]
+    stampDuty: [[125000, 0], [250000, 0.02], [925000, 0.05], [1500000, 0.1], [Infinity, 0.12]],
+    stampDutyFirstTime: [[300000, 0], [500000, 0.05]], // relief only when the price is £500,000 or less
   };
   const ISA_TYPES = new Set(["isa", "lisa", "cashisa"]);
 
@@ -128,6 +131,22 @@
     return Math.round((lo + hi) / 2);
   }
 
+  /**
+   * Stamp Duty on buying a main home (England and NI; Scotland and Wales have their own taxes).
+   * Assumes no other property is owned, so no surcharge. Bands are fixed in pounds.
+   */
+  function stampDuty(price, firstTime = false) {
+    const p = Math.max(0, +price || 0);
+    const ftb = RULES.stampDutyFirstTime;
+    const bands = firstTime && p <= ftb[ftb.length - 1][0] ? ftb : RULES.stampDuty;
+    let tax = 0, from = 0;
+    for (const [top, rate] of bands) {
+      if (p > from) tax += (Math.min(p, top) - from) * rate;
+      from = top;
+    }
+    return tax;
+  }
+
   /** The tax band someone's in, for messages. */
   function band(gross) {
     const m = marginalRates(gross).tax;
@@ -189,7 +208,7 @@
     return issues;
   }
 
-  const api = { RULES, ISA_TYPES, incomeTax, nationalInsurance, marginalRates, takeHome, pensionPlan, grossFromTakeHome, band, allowanceIssues };
+  const api = { RULES, ISA_TYPES, incomeTax, nationalInsurance, marginalRates, takeHome, pensionPlan, grossFromTakeHome, band, allowanceIssues, stampDuty };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WealthTax = api;
 })(typeof window !== "undefined" ? window : globalThis);

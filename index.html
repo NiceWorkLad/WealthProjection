@@ -206,13 +206,23 @@
 
           <section class="home-sec" data-when="buying">
             <h3 class="cap"><span class="n">2</span>Deposit</h3>
-            <p class="hint">Tick the accounts you'll empty to pay the deposit. They're cashed out when you buy.</p>
+            <p class="hint">Tick the accounts that pay the deposit. Use all of each, a share (%), or a set amount: the rest stays invested.</p>
             <ul class="dep-list" id="depList"></ul>
             <div class="grid4">
               <label class="field span2">Plus cash from elsewhere <small>today's money</small>
                 <span class="money"><span class="cur"></span><input type="number" data-home="extraDeposit" min="0" step="500"></span>
               </label>
               <div class="dep-total span2" id="depTotal"></div>
+            </div>
+            <div class="buy-costs">
+              <label class="switch small"><input type="checkbox" data-home="costs"> Include buying costs <small>Stamp Duty, solicitor, survey, mortgage fees</small></label>
+              <div class="grid4" data-when-costs>
+                <label class="field check span2"><input type="checkbox" data-home="firstTime"> First-time buyer <small>lower Stamp Duty</small></label>
+                <label class="field span2">Solicitor, survey &amp; fees <small>today's money</small>
+                  <span class="money"><span class="cur"></span><input type="number" data-home="otherCosts" min="0" step="100"></span>
+                </label>
+              </div>
+              <p class="tax-note" id="costNote" data-when-costs></p>
             </div>
           </section>
 
@@ -433,6 +443,9 @@
           </label>
           <label class="field">Amount <small>today's money</small>
             <span class="money"><span class="cur"></span><input type="number" data-field="cashOutAmount" min="0" step="100" placeholder="all of it"></span>
+          </label>
+          <label class="field">Or a share %
+            <input type="number" data-field="cashOutPct" min="1" max="100" step="1" placeholder="100">
           </label>
           <label class="field check span2">
             <input type="checkbox" data-field="cashOutToHome"> Towards home (deposit or paying off the mortgage)

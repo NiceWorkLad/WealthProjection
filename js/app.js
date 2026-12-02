@@ -12,7 +12,7 @@
   const STORE_KEY = "wealthprojection:v1";
   const MAX_ACCOUNTS = 8; // one fixed colour slot each
   const MAX_GROUPS = 8;
-  const OPTIONAL = new Set(["bonusCap", "stopAge", "accessAge", "otherIncomeAge", "cashOutAge", "cashOutAmount", "buyAge", "overpayYears"]);
+  const OPTIONAL = new Set(["bonusCap", "stopAge", "accessAge", "otherIncomeAge", "cashOutAge", "cashOutAmount", "cashOutPct", "buyAge", "overpayYears"]);
   const PRESET_FIELDS = ["growth", "fee", "bonus", "bonusCap", "stopAge", "accessAge", "earlyPenalty", "cashOutToHome", "includeInDrawdown"];
   const $ = (s, r = document) => r.querySelector(s);
   const blank = (v) => v === "" || v === null || v === undefined;
@@ -42,6 +42,7 @@
       includeInDrawdown: p.includeInDrawdown,
       cashOutAge: "",
       cashOutAmount: "",
+      cashOutPct: "", // share of the balance to cash out (1–100); blank = all, unless an amount is set
       cashOutToHome: p.cashOutToHome,
       // workplace pensions: "amount" (£ a month) or "salary" (% of salary, relief worked out)
       contribMode: "amount", penYou: 5, penEmployer: 3, penMethod: "ras", penBasis: "qualifying",
@@ -58,6 +59,7 @@
 
   const HOME_DEFAULTS = {
     enabled: false, buyAge: "", price: 250000, growth: 3, extraDeposit: 0,
+    costs: false, firstTime: true, otherCosts: 3000, // buying costs: Stamp Duty + fees, paid from the deposit money
     loan: 0, rate: 4.5, termYears: 25, overpay: 0, overpayYears: "", payMode: "term", payment: 0, lastBuyAge: "",
   };
 
@@ -81,7 +83,7 @@
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
         currency: "£", otherIncome: 12000, otherIncomeAge: 67, ignoreAllowances: false,
         retireMode: "auto", retireAge: 55,
-        home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000 },
+        home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000, costs: true },
         fire: { ...E.FIRE_DEFAULTS },
         income: { pay: 30000, scale: "average", customGrowth: 3, followPay: true },
         couple: { enabled: false, name1: "", name2: "", age2: "", otherIncome2: 12000, otherIncomeAge2: 67, income2: { pay: "", scale: "average", customGrowth: 3 } },
@@ -390,6 +392,7 @@
     $("#homePanel").classList.toggle("on", !!h.enabled);
     document.querySelectorAll('#homePanel [data-when="buying"]').forEach((el) => { el.hidden = own; });
     document.querySelectorAll('#homePanel [data-when="owned"]').forEach((el) => { el.hidden = !own; });
+    document.querySelectorAll("#homePanel [data-when-costs]").forEach((el) => { el.hidden = !h.costs; });
     document.querySelectorAll("#homePanel [data-when-pay]").forEach((el) => { el.hidden = el.dataset.whenPay !== (h.payMode || "term"); });
     $("[data-own-label]").firstChild.textContent = own ? "Value now " : "House price ";
     $('[data-home-seg="mode"]').querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (own ? "own" : "buy"))));
@@ -433,6 +436,11 @@
     ul.innerHTML = state.accounts.map((a) => `<li data-id="${a.id}">
       <label><input type="checkbox" data-dep="${a.id}"><span class="key" style="background:var(--series-${a.slot})"></span>
         <span class="txt" style="min-width:0;display:flex;flex-direction:column"><span class="nm"></span><span class="note"></span></span></label>
+      <span class="dep-use" hidden>
+        <span class="lbl">Use</span>
+        <input type="number" class="dep-val" min="0" step="1" inputmode="decimal" aria-label="How much of ${esc(a.name)} to use">
+        <select class="dep-unit" aria-label="Use a percentage or an amount"><option value="pct">%</option><option value="amt"></option></select>
+      </span>
       <span class="amt"></span></li>`).join("");
   }
   const paysDeposit = (a) => {
@@ -449,9 +457,41 @@
       a.cashOutToHome = true;
       a.cashOutAge = +h.buyAge + offOf(a); // the owner's age when you buy
       a.cashOutAmount = "";
+      a.cashOutPct = "";
     } else {
       a.cashOutToHome = false;
-      if (+a.cashOutAge === +h.buyAge + offOf(a)) a.cashOutAge = "";
+      if (+a.cashOutAge === +h.buyAge + offOf(a)) { a.cashOutAge = ""; a.cashOutAmount = ""; a.cashOutPct = ""; }
+    }
+    syncCardFields();
+    update();
+  });
+  // how much of each ticked account goes on the deposit: a % of it, or an amount in today's money
+  const depAcc = (el) => { const li = el.closest("li[data-id]"); return li && state.accounts.find((x) => x.id === +li.dataset.id); };
+  $("#depList").addEventListener("input", (ev) => {
+    if (!ev.target.classList.contains("dep-val")) return;
+    const a = depAcc(ev.target);
+    if (!a) return;
+    edited();
+    const v = ev.target.value === "" ? "" : Math.max(0, parseFloat(ev.target.value));
+    if ($(".dep-unit", ev.target.closest("li")).value === "amt") { a.cashOutAmount = v; a.cashOutPct = ""; }
+    else { a.cashOutPct = v === "" || v >= 100 ? "" : v; a.cashOutAmount = ""; }
+    syncCardFields();
+    update();
+  });
+  $("#depList").addEventListener("change", (ev) => {
+    if (!ev.target.classList.contains("dep-unit")) return;
+    const a = depAcc(ev.target);
+    if (!a) return;
+    edited();
+    // keep the same money when switching: convert what it brings now
+    const i = state.accounts.indexOf(a);
+    const e = lastResult && lastResult.sim.events.find((x) => x.type === "cashout" && x.account === i && x.toHome);
+    if (ev.target.value === "amt") {
+      a.cashOutAmount = e ? Math.round(e.real / 100) * 100 : "";
+      a.cashOutPct = "";
+    } else {
+      a.cashOutPct = e && e.before > 0 && e.amount < e.before - 0.5 ? Math.round((e.amount / e.before) * 100) : "";
+      a.cashOutAmount = "";
     }
     syncCardFields();
     update();
@@ -462,7 +502,7 @@
     for (const a of state.accounts) {
       const card = document.querySelector(`.account[data-id="${a.id}"]`);
       if (!card) continue;
-      for (const f of ["cashOutAge", "cashOutAmount"]) { const el = $(`[data-field="${f}"]`, card); if (el) el.value = a[f] ?? ""; }
+      for (const f of ["cashOutAge", "cashOutAmount", "cashOutPct"]) { const el = $(`[data-field="${f}"]`, card); if (el) el.value = a[f] ?? ""; }
       const cb = $('[data-field="cashOutToHome"]', card); if (cb) cb.checked = !!a.cashOutToHome;
     }
   }
@@ -896,6 +936,9 @@
     else if (f === "name" || inp.tagName === "SELECT") a[f] = inp.value;
     else if (OPTIONAL.has(f)) a[f] = inp.value;
     else a[f] = inp.value === "" ? 0 : parseFloat(inp.value);
+    // a cash-out is a set amount or a share, not both
+    const other = { cashOutAmount: "cashOutPct", cashOutPct: "cashOutAmount" }[f];
+    if (other && inp.value !== "" && a[other] !== "") { a[other] = ""; syncCardFields(); }
     update();
   });
 
@@ -1611,6 +1654,7 @@
     const head = $("#homeSummary");
     const warn = $("#homeWarn");
     if (!sim.home) { head.innerHTML = ""; warn.textContent = ""; return; }
+    $("#costNote").textContent = "";
     const h = sim.home;
     const hs = state.settings.home;
     const rows = sim.rows;
@@ -1634,11 +1678,26 @@
       let note = a.name.trim() === typeLabel(a) ? "" : typeLabel(a);
       if (locked) note = `locked until ${isCouple() && a.owner === "p2" ? poss(name2()) + " " : ""}${a.accessAge}`;
       let amt = "";
+      const use = $(".dep-use", li);
+      use.hidden = !on;
+      if (on) {
+        const val = $(".dep-val", use), unit = $(".dep-unit", use);
+        unit.options[1].textContent = cur();
+        const byAmt = !blank(a.cashOutAmount);
+        if (document.activeElement !== unit) unit.value = byAmt ? "amt" : "pct";
+        if (document.activeElement !== val) val.value = byAmt ? a.cashOutAmount : blank(a.cashOutPct) ? 100 : a.cashOutPct;
+        val.max = byAmt ? "" : "100";
+        val.step = byAmt ? "100" : "1";
+      }
       if (on && ev) {
         const r = rowAt(rows, ev.age);
-        amt = fmt(ev.net * sc(r));
-        if (+a.cashOutAge < +hs.buyAge) note = `cashes out early, at ${a.cashOutAge}`;
-        if (!blank(a.cashOutAmount)) note = `${fmt(+a.cashOutAmount)} of it (set on the account)`;
+        const k = sc(r);
+        amt = fmt(ev.net * k);
+        if (+a.cashOutAge < +hs.buyAge + offOf(a)) note = `cashes out early, at ${a.cashOutAge}`;
+        else if (!ev.closed) {
+          const share = ev.before > 0 ? Math.round((ev.amount / ev.before) * 100) : 0;
+          note = `${share}% of ${fmt(ev.before * k)} · ${fmt(ev.left * k)} stays invested`;
+        } else note = `all of it, closes the account`;
       } else if (buyRow) {
         amt = `${fmt(buyRow.balances[i] * sc(buyRow))} by then`;
       }
@@ -1668,7 +1727,17 @@
         cell("Deposit", fmt(h.deposit * k), `${pct}% of the price`) +
         cell("Monthly payment", payTxt, paySub);
       more.push(`Mortgage <b>${esc(fmt(h.startLoan * k))}</b>`);
-      $("#depTotal").innerHTML = `Deposit at ${esc(ageStr(h.boughtAge))}<b>${esc(fmt(h.deposit * k))}</b>${esc(fmt(fromAccounts * k))} from accounts + ${esc(fmt((h.deposit - fromAccounts) * k))} cash`;
+      const costs = h.stampDuty + h.fees;
+      const cash = Math.max(0, h.deposit + costs - h.costsUnpaid - fromAccounts); // the extra cash, in pounds at the time
+      $("#depTotal").innerHTML = `Deposit at ${esc(ageStr(h.boughtAge))}<b>${esc(fmt(h.deposit * k))}</b>${esc(fmt(fromAccounts * k))} from accounts + ${esc(fmt(cash * k))} cash` +
+        (hs.costs ? `${esc(` − ${fmt(costs * k)} buying costs`)}` : "");
+      if (hs.costs) {
+        more.push(`Buying costs <b>${esc(fmt(costs * k))}</b> <span>(${esc(h.stampDuty > 0 ? `${fmt(h.stampDuty * k)} Stamp Duty` : "no Stamp Duty")} + ${esc(fmt(h.fees * k))} fees)</span>`);
+        $("#costNote").textContent = `Stamp Duty on ${fmt(h.price * k)}: ${h.stampDuty > 0 ? fmt(h.stampDuty * k) : "none"}${hs.firstTime ? (h.price > 500000 ? " (over £500,000, so no first-time buyer relief)" : " with first-time buyer relief") : ""}. ` +
+          "A rough guide using England and Northern Ireland rates from April 2025, assuming it's your only home. Scotland and Wales have their own taxes, and the bands may change by the time you buy. " +
+          "Costs come out of the deposit money.";
+        if (h.costsUnpaid > 0) warnings.push(`The deposit money doesn't cover the buying costs: ${fmt(h.costsUnpaid * k)} short. Tick more accounts, add cash, or buy later.`);
+      }
       if (h.price > 0 && h.deposit / h.price < 0.05) warnings.push("The deposit is under 5% of the price, so most lenders won't offer a mortgage. Tick more accounts, add cash, or buy later.");
     } else {
       head.innerHTML =

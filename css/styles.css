@@ -927,3 +927,13 @@ body.chart-full { overflow: hidden; }
 .fb-msg:empty { display: none; }
 .fb-msg.err { color: var(--accent); }
 .fb-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 16px 16px; }
+
+/* ---------- footer: disclaimer and legal links ---------- */
+.app-foot {
+  max-width: 1760px; margin: -36px auto 0; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px));
+  color: var(--muted); font-size: 12.5px; line-height: 1.5;
+}
+.app-foot p { margin: 0 0 4px; max-width: 110ch; }
+.app-foot a { color: inherit; text-underline-offset: 2px; }
+.app-foot a:hover { color: var(--fg); }
+.fb-note a { color: inherit; }

@@ -194,6 +194,8 @@ deployed with Kamal next to the other apps on srv-01, with the database on the `
 
 - `https://feedback.whittleadams.com/admin`: sign in with the admin password to read feedback, filter
   by Unread / Bugs / Ideas / Other, mark read, delete, or export everything as JSON.
+- Feedback older than 12 months is deleted automatically (`RETENTION_DAYS`), and the admin page can search by email or
+  message to answer privacy requests.
 - Safety: only the Wealth Projection site may post (CORS), 5 posts per IP per 10 minutes and 300 a
   day in total, a hidden honeypot field for bots, size and format checks on every field, and no IP
   addresses stored. The admin side has a timing-safe password check, a lockout after 5 wrong tries
@@ -209,6 +211,18 @@ kamal setup                                         # later: kamal deploy
 ```
 
 To change the password, edit `config/admin_password.key` and run `kamal deploy`. `kamal logs` follows the log.
+
+## Legal and privacy
+
+- `privacy.html`: the UK GDPR privacy notice (plan stays in the browser; feedback, visitor stats and server logs, with
+  lawful basis, retention and rights).
+- `terms.html`: terms of use, the "not financial advice / not FCA regulated" disclaimer, and the accessibility statement.
+- The app's footer carries a short disclaimer and links to both; the feedback form links to the privacy notice.
+- `LICENSE`: all rights reserved, plus the font and icon licences.
+- Feedback is deleted automatically after `RETENTION_DAYS` (365) days. The admin page's search finds someone's
+  feedback by email or message, for privacy requests.
+
+If something changes what's collected (a new form, a third-party script, cookies), update `privacy.html` and its date.
 
 ## Hosting
 

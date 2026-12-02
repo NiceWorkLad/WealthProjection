@@ -133,3 +133,35 @@ test("admin POSTs need a same-site Origin; actions and logout work", async () =>
     assert.equal((await fetch(`${app.base}/admin`, { redirect: "manual", headers: { Cookie: cookie } })).status, 303);
   } finally { await app.close(); }
 });
+
+test("feedback older than the retention period is deleted", async () => {
+  const app = await start({ retentionDays: 365 });
+  try {
+    await submit(app.base, { type: "bug", message: "recent" });
+    const old = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString();
+    app.server.db.prepare("INSERT INTO feedback (created_at, type, message) VALUES (?, 'idea', 'old one')").run(old);
+    assert.equal(app.server.purgeOld(), 1);
+    const { cookie } = await login(app);
+    const rows = await (await fetch(`${app.base}/admin/export.json`, { headers: { Cookie: cookie } })).json();
+    assert.deepEqual(rows.map((r) => r.message), ["recent"]);
+  } finally { await app.close(); }
+});
+
+test("admin search finds feedback by email or message, treating % and _ literally", async () => {
+  const app = await start();
+  try {
+    await submit(app.base, { type: "bug", message: "Chart is broken", email: "ann@example.com" });
+    await submit(app.base, { type: "idea", message: "100% better with dark mode" });
+    await submit(app.base, { type: "other", message: "Hello" });
+    const { cookie } = await login(app);
+    const page = async (q) => (await fetch(`${app.base}/admin?q=${encodeURIComponent(q)}`, { headers: { Cookie: cookie } })).text();
+    let html = await page("ann@example");
+    assert.match(html, /1 matching/);
+    assert.ok(html.includes("Chart is broken") && !html.includes("Hello"));
+    html = await page("%");
+    assert.match(html, /1 matching/);
+    assert.ok(html.includes("100% better"));
+    html = await page("<b>x</b>");
+    assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>"));
+  } finally { await app.close(); }
+});

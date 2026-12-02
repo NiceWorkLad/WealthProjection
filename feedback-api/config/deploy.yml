@@ -21,6 +21,7 @@ registry:
 env:
   clear:
     ALLOWED_ORIGINS: https://wealth-projection.whittleadams.com
+    RETENTION_DAYS: 365   # feedback is deleted after this many days (privacy notice says 12 months)
   secret:
     - ADMIN_PASSWORD
 

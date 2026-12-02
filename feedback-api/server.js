@@ -140,6 +140,7 @@ function createApp(opts = {}) {
     markAllRead: db.prepare("UPDATE feedback SET read_at = ? WHERE read_at IS NULL"),
     del: db.prepare("DELETE FROM feedback WHERE id = ?"),
     all: db.prepare("SELECT * FROM feedback ORDER BY id DESC"),
+    purge: db.prepare("DELETE FROM feedback WHERE created_at < ?"),
   };
 
   const submitLimit = rateLimiter(opts.submitPerIp ?? 5, 10 * 60 * 1000);
@@ -147,6 +148,18 @@ function createApp(opts = {}) {
   const loginFailIp = rateLimiter(5, 15 * 60 * 1000);
   const loginFailAll = rateLimiter(20, 60 * 60 * 1000);
   const sessions = new Map(); // token -> expiry ms
+
+  // Storage limitation (UK GDPR): feedback older than RETENTION_DAYS is deleted, at start-up and every 6 hours.
+  const retentionDays = opts.retentionDays ?? (Number(process.env.RETENTION_DAYS) || 365);
+  function purgeOld(now = Date.now()) {
+    const cutoff = new Date(now - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+    const n = Number(q.purge.run(cutoff).changes);
+    if (n) console.log(`retention: deleted ${n} feedback item(s) older than ${retentionDays} days`);
+    return n;
+  }
+  purgeOld();
+  const purgeTimer = setInterval(purgeOld, 6 * 60 * 60 * 1000);
+  purgeTimer.unref();
 
   /* ----- responses ----- */
   const baseHeaders = {
@@ -281,7 +294,7 @@ function createApp(opts = {}) {
   }
 
   function safeBack(v) {
-    return typeof v === "string" && /^\/admin(\?[\w=&%-]*)?$/.test(v) ? v : "/admin";
+    return typeof v === "string" && /^\/admin(\?[\w=&%.+*-]*)?$/.test(v) ? v : "/admin";
   }
 
   /* ----- pages ----- */
@@ -314,6 +327,9 @@ function createApp(opts = {}) {
     .login h1 { font-size:18px; margin:0 0 14px; }
     .login input { width:100%; font:inherit; padding:8px; border:1px solid var(--line); background:transparent; color:var(--fg); margin:6px 0 12px; }
     .err { color:var(--accent); margin:0 0 10px; }
+    .search { display:flex; gap:6px; margin:0 0 14px; flex-wrap:wrap; }
+    .search input { flex:1; min-width:180px; font:inherit; padding:6px 8px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+    .found { color:var(--muted); font-size:13px; margin:0 0 10px; }
     .pager { display:flex; gap:8px; justify-content:center; margin-top:14px; }
   `;
   const shell = (title, body) =>
@@ -331,15 +347,32 @@ function createApp(opts = {}) {
     const filter = ["unread", ...TYPES].includes(url.searchParams.get("f")) ? url.searchParams.get("f") : "all";
     const pageNo = Math.max(1, Math.min(10000, parseInt(url.searchParams.get("p"), 10) || 1));
     const per = 50;
-    const where = filter === "all" ? "" : filter === "unread" ? "WHERE read_at IS NULL" : "WHERE type = ?";
-    const args = TYPES.includes(filter) ? [filter] : [];
+    const search = clean(url.searchParams.get("q") || "", 200);
+    const conds = [], args = [];
+    if (filter === "unread") conds.push("read_at IS NULL");
+    else if (TYPES.includes(filter)) { conds.push("type = ?"); args.push(filter); }
+    if (search) {
+      // For privacy requests: find everything someone sent, by email or by words in the message.
+      const like = `%${search.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+      conds.push("(email LIKE ? ESCAPE '\\' OR message LIKE ? ESCAPE '\\')");
+      args.push(like, like);
+    }
+    const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
     const total = db.prepare(`SELECT COUNT(*) AS n FROM feedback ${where}`).get(...args).n;
     const rows = db.prepare(`SELECT * FROM feedback ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...args, per, (pageNo - 1) * per);
 
     const counts = { all: 0, unread: 0, bug: 0, idea: 0, other: 0 };
     for (const r of q.counts.all()) { counts[r.type] = r.n; counts.all += r.n; counts.unread += r.unread; }
-    const back = `/admin${filter !== "all" || pageNo > 1 ? `?f=${filter}${pageNo > 1 ? `&p=${pageNo}` : ""}` : ""}`;
-    const tab = (f, label) => `<a href="/admin${f === "all" ? "" : `?f=${f}`}"${f === filter ? ' aria-current="page"' : ""}>${label} (${counts[f]})</a>`;
+    const qs = (extra) => {
+      const sp = new URLSearchParams({ ...(filter !== "all" ? { f: filter } : {}), ...(search ? { q: search } : {}), ...extra });
+      const str = sp.toString();
+      return `/admin${str ? `?${str}` : ""}`;
+    };
+    const back = qs(pageNo > 1 ? { p: pageNo } : {});
+    const tab = (f, label) => {
+      const sp = new URLSearchParams({ ...(f !== "all" ? { f } : {}), ...(search ? { q: search } : {}) }).toString();
+      return `<a href="/admin${sp ? `?${esc(sp)}` : ""}"${f === filter ? ' aria-current="page"' : ""}>${label} (${counts[f]})</a>`;
+    };
     const when = (iso) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" });
     const action = (id, what, label, cls = "") =>
       `<form method="post" action="/admin/feedback/${id}/${what}"><input type="hidden" name="back" value="${esc(back)}"><button type="submit"${cls ? ` class="${cls}"` : ""}>${label}</button></form>`;
@@ -358,7 +391,7 @@ function createApp(opts = {}) {
       </article>`).join("");
 
     const pages = Math.max(1, Math.ceil(total / per));
-    const link = (n, label) => `<a class="btn" href="/admin?f=${filter}&p=${n}">${label}</a>`;
+    const link = (n, label) => `<a class="btn" href="${esc(qs({ p: n }))}">${label}</a>`;
     return shell(`Feedback (${counts.unread} unread)`, `
       <header><h1>Wealth Projection feedback</h1>
         ${counts.unread ? `<form method="post" action="/admin/read-all"><input type="hidden" name="back" value="${esc(back)}"><button type="submit">Mark all read</button></form>` : ""}
@@ -366,7 +399,14 @@ function createApp(opts = {}) {
         <form method="post" action="/admin/logout"><button type="submit">Sign out</button></form></header>
       <main>
         <nav class="tabs">${tab("all", "All")}${tab("unread", "Unread")}${tab("bug", "Bugs")}${tab("idea", "Ideas")}${tab("other", "Other")}</nav>
-        ${items || '<p class="empty">Nothing here yet.</p>'}
+        <form class="search" method="get" action="/admin">
+          ${filter !== "all" ? `<input type="hidden" name="f" value="${esc(filter)}">` : ""}
+          <input type="search" name="q" value="${esc(search)}" placeholder="Search email or message" aria-label="Search email or message">
+          <button type="submit">Search</button>${search ? ` <a class="btn" href="/admin${filter !== "all" ? `?f=${filter}` : ""}">Clear</a>` : ""}
+        </form>
+        ${search ? `<p class="found">${total} matching “${esc(search)}”</p>` : ""}
+        ${items || `<p class="empty">${search ? "Nothing matches." : "Nothing here yet."}</p>`}
+        <p class="found">Feedback older than ${retentionDays} days is deleted automatically.</p>
         ${pages > 1 ? `<div class="pager">${pageNo > 1 ? link(pageNo - 1, "Newer") : ""}<span>Page ${pageNo} of ${pages}</span>${pageNo < pages ? link(pageNo + 1, "Older") : ""}</div>` : ""}
       </main>`);
   }
@@ -391,7 +431,9 @@ function createApp(opts = {}) {
   const server = http.createServer(handle);
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
-  server.on("close", () => db.close());
+  server.on("close", () => { clearInterval(purgeTimer); db.close(); });
+  server.purgeOld = purgeOld;
+  server.db = db;
   return server;
 }
 

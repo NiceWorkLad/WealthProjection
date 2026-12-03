@@ -4,7 +4,7 @@
  *
  *   POST /api/feedback   public, JSON {type, message, email?, page?, website?}; CORS-locked to ALLOWED_ORIGINS
  *   GET  /up             health check for kamal-proxy
- *   /admin               password login, list / filter / mark read / delete, export JSON
+ *   /admin               username + password login, list / filter / mark read / delete, export JSON
  *
  * Safety: rate limits per IP and overall, a honeypot field, size limits, strict validation,
  * HttpOnly + Secure + SameSite=Strict session cookie, Origin check on every admin POST,
@@ -33,6 +33,11 @@ function rateLimiter(max, windowMs) {
       const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
       hits.set(key, list);
       return list.length < max;
+    },
+    /** Milliseconds until `key` may try again (0 if it may now). */
+    wait(key, now = Date.now()) {
+      const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
+      return list.length < max ? 0 : list[list.length - max] + windowMs - now;
     },
     hit(key, now = Date.now()) {
       const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
@@ -107,6 +112,10 @@ function createApp(opts = {}) {
   const password = opts.adminPassword ?? process.env.ADMIN_PASSWORD;
   if (!password || password.length < 12) throw new Error("ADMIN_PASSWORD must be set (12+ characters).");
   const passDigest = digest(password);
+  const user = String(opts.adminUser ?? process.env.ADMIN_USER ?? "").trim();
+  if (!user) throw new Error("ADMIN_USER must be set.");
+  const normUser = (u) => String(u || "").trim().toLowerCase();
+  const userDigest = digest(normUser(user));
   const allowed = new Set(
     (opts.allowedOrigins ?? (process.env.ALLOWED_ORIGINS || "https://wealth-projection.whittleadams.com"))
       .split(",").map((s) => s.trim()).filter(Boolean)
@@ -145,7 +154,7 @@ function createApp(opts = {}) {
 
   const submitLimit = rateLimiter(opts.submitPerIp ?? 5, 10 * 60 * 1000);
   const dailyCap = opts.dailyCap ?? 300;
-  const loginFailIp = rateLimiter(5, 15 * 60 * 1000);
+  const loginFailIp = rateLimiter(5, 5 * 60 * 1000);
   const loginFailAll = rateLimiter(20, 60 * 60 * 1000);
   const sessions = new Map(); // token -> expiry ms
 
@@ -245,16 +254,22 @@ function createApp(opts = {}) {
       if (req.method === "GET") return isAdmin(req) ? redirect(res, "/admin") : html(res, 200, loginPage());
       if (req.method !== "POST") return send(res, 405, "", { Allow: "GET, POST" });
       if (!sameOrigin(req)) return html(res, 403, loginPage("Refused: this form must be sent from this site."));
-      if (!loginFailIp.check(ip) || !loginFailAll.check("all")) {
-        return html(res, 429, loginPage("Too many wrong passwords. Wait 15 minutes and try again."), { "Retry-After": "900" });
+      const waitMs = Math.max(loginFailIp.wait(ip), loginFailAll.wait("all"));
+      if (waitMs > 0) {
+        const mins = Math.ceil(waitMs / 60000);
+        return html(res, 429, loginPage(`Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`),
+          { "Retry-After": String(Math.ceil(waitMs / 1000)) });
       }
       let form;
       try { form = new URLSearchParams(await readBody(req, 4096)); } catch { return html(res, 413, loginPage("Too long.")); }
-      const ok = crypto.timingSafeEqual(digest(form.get("password") || ""), passDigest);
+      // Check both every time (no early exit), so the reply never hints which one was wrong.
+      const userOk = crypto.timingSafeEqual(digest(normUser(form.get("username"))), userDigest);
+      const passOk = crypto.timingSafeEqual(digest(form.get("password") || ""), passDigest);
+      const ok = userOk && passOk;
       if (!ok) {
         loginFailIp.hit(ip); loginFailAll.hit("all");
         await new Promise((r) => setTimeout(r, 400));
-        return html(res, 401, loginPage("Wrong password."));
+        return html(res, 401, loginPage("Wrong username or password."));
       }
       const token = crypto.randomBytes(32).toString("base64url");
       sessions.set(token, Date.now() + SESSION_MS);
@@ -339,7 +354,8 @@ function createApp(opts = {}) {
     return shell("Feedback admin", `<form class="login" method="post" action="/admin/login" style="display:block">
       <h1>Feedback admin</h1>
       ${error ? `<p class="err">${esc(error)}</p>` : ""}
-      <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+      <label>Username<input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <button type="submit">Sign in</button></form>`);
   }
 

@@ -106,7 +106,12 @@ at retirement. From there you can:
   drag accounts between them or pick the group on the account's card. Groups show subtotals, and the
   chart and table can be switched to show one band per group.
 - **Recolour** any account or group from 8 fixed, colour-blind-checked colours. Picking one that's in
-  use swaps the two.
+  use swaps the two. **Mix colours** (in the Overview and above the chart) re-deals them with some colour
+  theory: it tries every arrangement and scores it on the closest pair of neighbouring bands (and, less, the
+  closest pair overall, so a few accounts get colours spread around the wheel). Distance is in OKLab, for normal
+  vision and simulated protanopia, deuteranopia and tritanopia (Machado 2009), each pair by its worst case. It
+  picks at random among arrangements within 8% of the best, never the current one (`mixSlots` in `js/groups.js`).
+  The palette's light-theme hex values are copied there for scoring, so keep them in step with `--series-1…8`.
 - Click a name to open that account's detail card. Cards collapse to a one-line summary.
 
 Groups keep money order simple: group 1's accounts are spent first, then group 2's, and so on, with
@@ -245,9 +250,9 @@ Plans saved before the ISA switch existed keep their setting (**Ignore these lim
 ## Versions and What's new
 
 The version is set in one place, `<meta name="app-version">` in `index.html`, and shown next to the name in the
-toolbar (`v1.1`). It links to `changes.html`, the What's new page, and says **New** to returning visitors until
+toolbar (`v1.1.1`). It links to `changes.html`, the What's new page, and says **New** to returning visitors until
 they've opened it (the last version seen is kept in localStorage as `wealthprojection:seen-version`).
-For a release: bump the meta tag, the `v1.1` text beside it and `package.json`, and add a section at the
+For a release: bump the meta tag, the `v1.1.1` text beside it and `package.json`, and add a section at the
 top of `changes.html`.
 Your plan is never sent anywhere. The only thing that leaves the browser is feedback you choose to send.
 

@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#d52b1e">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d52b1e'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7h6v6'/%3E%3Cpath d='m22 7-8.5 8.5-5-5L2 17'/%3E%3C/g%3E%3C/svg%3E">
-  <meta name="app-version" content="1.1.0">
+  <meta name="app-version" content="1.1.1">
   <meta name="feedback-endpoint" content="https://feedback.whittleadams.com/api/feedback">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -16,7 +16,7 @@
   <header class="bar">
     <div class="bar-inner">
       <div class="brand">
-        <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1><a class="ver" id="verLink" href="changes.html">v1.1</a></div>
+        <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1><a class="ver" id="verLink" href="changes.html">v1.1.1</a></div>
         <span class="sub" id="brandSub">Every account compounding on its own terms · saved in this browser only</span>
       </div>
       <nav class="tabs" aria-label="Pages">
@@ -42,6 +42,7 @@
         <div class="panel-head">
           <h2><svg data-icon="layout-list"></svg>Overview</h2>
           <div class="add-row">
+            <button type="button" class="btn" data-mix-colours title="Mix up the colours: neighbouring bands contrast, and it stays clear for colour-blind eyes. Press again for another mix."><svg data-icon="palette"></svg>Mix colours</button>
             <button type="button" class="btn" id="addGroupBtn"><svg data-icon="folder-plus"></svg>New group</button>
             <select id="addType" aria-label="Account type to add"></select>
             <button type="button" class="btn primary" id="addBtn"><svg data-icon="plus"></svg>Add account</button>
@@ -209,7 +210,7 @@
               <label class="field span2" data-when-afford>Deposit you want <small>% of the price</small>
                 <input type="number" data-home="depositTarget" min="0" max="100" step="1">
               </label>
-              <label class="field span2" data-when-afford>Lenders lend up to <small>× salary before tax</small>
+              <label class="field span2" data-when-afford>Lenders lend up to <small data-lend-basis>× salary before tax</small>
                 <input type="number" data-home="lendMultiple" min="0" max="10" step="0.1">
               </label>
             </div>
@@ -266,7 +267,7 @@
             </div>
           </section>
           <div id="homeWarn"></div>
-          <p class="hint" style="margin-top:12px">Mortgage payments come from your salary while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number.</p>
+          <p class="hint" style="margin-top:12px">Mortgage payments come from <span data-pay-whose>your salary</span> while you're working and from your savings once you stop. Home equity counts towards net worth, not your FIRE number.</p>
         </div>
       </section>
       </div>
@@ -328,6 +329,7 @@
         <div class="legend-row">
           <div id="legend" class="legend"></div>
           <div class="chart-toggles">
+            <button type="button" class="btn sm mix-btn" data-mix-colours title="Mix up the colours: neighbouring bands contrast, and it stays clear for colour-blind eyes. Press again for another mix."><svg data-icon="palette"></svg>Mix colours</button>
             <label class="switch small"><input type="checkbox" id="showPaid"> Paid in vs growth</label>
             <div class="home-toggles" id="showHomeWrap" role="group" aria-label="Home on the chart">
               <label class="switch small"><input type="checkbox" id="showEquity"> Home equity</label>

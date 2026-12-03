@@ -88,3 +88,41 @@ test("missing and duplicate slots are filled with free ones", () => {
   G.assignSlots(items);
   assert.deepEqual(items.map((x) => x.slot), [2, 1, 3, 4]);
 });
+
+// ---------- Mix colours ----------
+const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+test("mixSlots gives unique palette slots, never the current arrangement", () => {
+  for (const n of [1, 2, 3, 5, 8]) {
+    const items = Array.from({ length: n }, (_, i) => ({ slot: i + 1 }));
+    for (let k = 1; k < 20; k++) {
+      const s = G.mixSlots(items, seeded(k));
+      assert.equal(s.length, n);
+      assert.equal(new Set(s).size, n);
+      assert.ok(s.every((x) => x >= 1 && x <= G.SLOTS));
+      assert.notEqual(s.join(","), items.map((x) => x.slot).join(","));
+    }
+  }
+});
+
+test("mixSlots keeps neighbours further apart than the default order", () => {
+  for (const n of [3, 4, 6, 8]) {
+    const items = Array.from({ length: n }, (_, i) => ({ slot: i + 1 }));
+    const s = G.mixSlots(items, seeded(n));
+    assert.ok(G.mixScore(s) > G.mixScore(items.map((x) => x.slot)), `n=${n}`);
+  }
+});
+
+test("mixSlots varies between presses", () => {
+  const items = [{ slot: 1 }, { slot: 2 }, { slot: 3 }];
+  const seen = new Set();
+  for (let k = 1; k < 40; k++) seen.add(G.mixSlots(items, seeded(k * 7919)).join(","));
+  assert.ok(seen.size > 3, `only ${seen.size} different mixes`);
+});
+
+test("mixColours writes the slots in place, and copes with no items", () => {
+  const items = [{ slot: 1 }, { slot: 2 }];
+  G.mixColours(items, seeded(3));
+  assert.notEqual(items.map((x) => x.slot).join(","), "1,2");
+  assert.deepEqual(G.mixSlots([]), []);
+});

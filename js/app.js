@@ -361,6 +361,10 @@
     document.querySelectorAll(".cur").forEach((c) => { c.textContent = cur(); });
   }
   function paintCoupleMode() {
+    const lend = $("[data-lend-basis]");
+    if (lend) lend.textContent = isCouple() ? "× both salaries before tax" : "× salary before tax";
+    const whose = $("[data-pay-whose]");
+    if (whose) whose.textContent = isCouple() ? "your salaries" : "your salary";
     const on = isCouple();
     const c = state.settings.couple;
     $("#coupleFields").hidden = !on;
@@ -762,8 +766,17 @@
   });
 
   // ======================================================================
-  // Colour picker
+  // Colour picker, and "Mix colours"
   // ======================================================================
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-mix-colours]");
+    if (!b || !state.accounts.length) return;
+    edited();
+    G.mixColours(state.accounts); // in stacking order, so neighbouring bands contrast
+    G.mixColours(state.groups);
+    restructure();
+    setStatus("Colours mixed. Neighbouring bands contrast, even for colour-blind eyes. Press again for another mix.");
+  });
   const pop = $("#colourPop");
   let popFor = null;
 
@@ -1486,6 +1499,8 @@
     $('[data-by="groups"]').hidden = state.groups.length === 0;
     $('[data-by="people"]').hidden = !isCouple();
     $("#byToggle").hidden = state.groups.length === 0 && !isCouple();
+    // by people the colours are fixed (one per person), so there's nothing to mix
+    document.querySelectorAll("[data-mix-colours]").forEach((b) => { b.hidden = state.accounts.length < 2 || (b.classList.contains("mix-btn") && byPeople()); });
     $("#chartWrap").hidden = state.ui.view !== "chart";
     $("#tableWrap").hidden = state.ui.view !== "table";
     $("#chartTitle").textContent = real ? "Projected wealth · today's money" : "Projected wealth · future money";
@@ -1986,7 +2001,8 @@
     if (!lastAfford) { el.textContent = ""; return; }
     const r = lastAfford;
     if (r.age === null) {
-      const what = { deposit: `a ${hs.depositTarget}% deposit`, loan: `a mortgage within ${hs.lendMultiple}× your salary`, both: `a ${hs.depositTarget}% deposit or a mortgage within ${hs.lendMultiple}× your salary` }[r.short] || "it";
+      const sal = isCouple() ? "your salaries together" : "your salary";
+      const what = { deposit: `a ${hs.depositTarget}% deposit`, loan: `a mortgage within ${hs.lendMultiple}× ${sal}`, both: `a ${hs.depositTarget}% deposit or a mortgage within ${hs.lendMultiple}× ${sal}` }[r.short] || "it";
       el.textContent = `You can't reach ${what} before ${sim.settings.endAge} with this plan. Tick more accounts, save more, or try a cheaper home. Showing age ${hs.buyAge} for now.`;
       el.classList.add("warn");
       return;
@@ -1996,7 +2012,8 @@
     const est = sal.p1.estimated || (sal.p2 && sal.p2.estimated);
     el.textContent = `Earliest you can afford it: ${ageStr(r.age)}. ` +
       `Deposit ${fmt(r.deposit * k)} (${Math.round((r.deposit / r.price) * 100)}% of ${fmt(r.price * k)})` +
-      (r.multiple !== null ? `, mortgage ${fmt(r.loan * k)}: ${r.multiple.toFixed(1)}× ${isCouple() ? "your salaries" : "your salary"} then${est ? " (salary estimated from take-home)" : ""}.` : ". Add your pay to check the mortgage too.");
+      (r.multiple !== null ? `, mortgage ${fmt(r.loan * k)}: ${r.multiple.toFixed(1)}× ${isCouple() ? "your salaries together" : "your salary"} then${est ? ` (${isCouple() ? "salaries" : "salary"} estimated from take-home)` : ""}.`
+        : isCouple() ? ". Add your pay (both of you) to check the mortgage too." : ". Add your pay to check the mortgage too.");
   }
 
   // Years shown on the chart: null for all, or [fromAge, toAge]. For this visit only, not saved.

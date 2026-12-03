@@ -42,6 +42,14 @@
     cashisa: "All your ISAs share one £20,000 a year allowance. From April 2027, under-65s can put up to £12,000 of it in cash.",
     gia: "Growth is a long-run guess before tax. 7% is common for a global index fund.",
   };
+  // the same hints for the partner's own accounts ({N} is their name, or "Your partner")
+  const TYPE_HINT_P2 = {
+    lisa: "{N} can pay in up to £4,000 a year (part of their own £20,000 ISA allowance) and get a 25% bonus, until they're 50. It must be opened before 40. If it's for a house, you'll pick that later.",
+    pension: "Count everything going in each month: their payments, their employer's, and tax relief. Afterwards, in Your plan, you can set it as a % of their salary instead, and the tax relief is worked out for you.",
+    sipp: "Enter what they pay in themselves. Basic-rate tax relief (25% on top) is added for them.",
+    isa: "7% a year is a common long-run guess for a global index fund. {N}'s ISAs share their own £20,000 a year allowance.",
+    cashisa: "{N}'s ISAs share their own £20,000 a year allowance. From April 2027, under-65s can put up to £12,000 of it in cash.",
+  };
   const JOINTABLE = new Set(["gia", "cash", "crypto", "property", "custom"]);
   const SCALE_ICON = { average: "trending-up", steady: "landmark", hospitality: "coins", trades: "briefcase", tech: "rocket", professional: "building-2", flat: "ban", custom: "sliders-horizontal" };
   const GOAL_ICON = { lean: "piggy-bank", fire: "flame", chubby: "coins", fat: "sparkles", barista: "briefcase", coast: "sun", none: "calendar" };
@@ -220,6 +228,13 @@
   const N2 = () => (draft.name2 || "").trim() || "Your partner";
   const possOf = (n) => (n === "You" ? "Your" : /^your partner$/i.test(n) ? "Your partner's" : n.endsWith("s") ? `${n}'` : `${n}'s`);
   const ownerPoss = (o) => (o === "p2" ? possOf(N2()) : o === "joint" ? "Joint" : "Your");
+  /** The hint under an account's question, in the owner's words for a couple. */
+  function accHint(e) {
+    if (!draft.couple) return TYPE_HINT[e.type] || "";
+    if (e.owner === "p2" && TYPE_HINT_P2[e.type]) return TYPE_HINT_P2[e.type].replace(/\{N\}/g, N2());
+    const h = TYPE_HINT[e.type] || "";
+    return ISA_TYPES.has(e.type) && e.owner !== "joint" ? `${h} ${N2()} has a separate allowance.` : h;
+  }
   function accName(e) {
     const label = (E.PRESETS[e.type] || E.PRESETS.custom).label;
     if (!draft.couple || !e.owner || e.owner === "p1") return label;
@@ -242,7 +257,7 @@
       sub: d.edit ? "Your answers are filled in. Change anything as you go: the bits the walkthrough doesn't ask about (fees, groups, colours) are kept."
         : "A few quick questions, one at a time. Rough numbers are fine: you can fine-tune everything afterwards.",
       body: () => `<ul class="wiz-list">
-            <li>${ico("user")}<span><b>You</b>: your age and your pay</span></li>
+            <li>${ico(d.couple ? "users" : "user")}<span>${d.couple ? "<b>You both</b>: your ages and pay" : "<b>You</b>: your age and your pay"}</span></li>
             <li>${ico("wallet")}<span><b>Your money</b>: spending, income later on, and your accounts</span></li>
             <li>${ico("house")}<span><b>Your home</b>, if you have or want one</span></li>
             <li>${ico("flame")}<span><b>Your FIRE goal</b> and when to stop working</span></li>
@@ -280,7 +295,7 @@
     });
     list.push({
       key: "horizon", sec: "You", title: "How long should your money last?",
-      sub: d.couple ? "Until you reach this age (in your age, not your partner's). Plan long: it's safer to have money left over."
+      sub: d.couple ? `Until you reach this age (your age, not ${possOf(n2()) === "Your partner's" ? "your partner's" : possOf(n2())}). Plan long: it's safer to have money left over.`
         : "The plan checks your money lasts to this age. Plan long: it's safer to have money left over.",
       body: () => chips("endAge", [85, 90, 95, 100], (v) => `To ${v}`) + numberInput("endAge", "Or type an age", { min: 40, max: 110, suffix: "years old" }),
       valid: () => (d.endAge > d.currentAge + 1 && d.endAge <= 110 ? "" : `Pick an age between ${d.currentAge + 2} and 110.`),
@@ -289,7 +304,8 @@
     // Income
     list.push({
       key: "pay", sec: "Income", title: d.couple ? "What do you each take home?" : "What's your take-home pay?",
-      sub: "After tax, per year. It's used for your savings rate and to grow your savings as your pay rises. Leave it blank if you'd rather not say.",
+      sub: d.couple ? "After tax, per year, for each of you. It's used for your savings rate, and each of you can have your savings rise with your own pay. Leave a box blank if you'd rather not say."
+        : "After tax, per year. It's used for your savings rate and to grow your savings as your pay rises. Leave it blank if you'd rather not say.",
       body: () => (d.couple
         ? `<div class="wiz-row">${numberInput("pay", n1() === "You" ? "You, per year" : `${n1()}, per year`, { money: true, min: 0, step: 500, placeholder: "0" })}${numberInput("pay2", `${N2()}, per year`, { money: true, min: 0, step: 500, placeholder: "0" })}</div>`
         : numberInput("pay", "Per year", { money: true, min: 0, step: 500, big: true, placeholder: "0" })) + live(payLive()),
@@ -316,10 +332,11 @@
     }
     list.push({
       key: "follow", sec: "Income", title: "Should your savings rise with your pay?",
-      sub: "If your pay goes up 5%, what you put in each month goes up 5% too. It's the easiest way to save more without noticing.",
+      sub: d.couple ? "If one of you gets a 5% pay rise, what goes into that person's accounts each month goes up 5% too (joint accounts follow yours). It's the easiest way to save more without noticing."
+        : "If your pay goes up 5%, what you put in each month goes up 5% too. It's the easiest way to save more without noticing.",
       body: () => choices("followPay", [
-        { v: "yes", icon: "trending-up", title: "Yes, save more as I earn more", desc: "Recommended", on: d.followPay === true },
-        { v: "no", icon: "ban", title: "No, keep my savings the same", desc: "Each account keeps its own setting", on: d.followPay === false },
+        { v: "yes", icon: "trending-up", title: d.couple ? "Yes, save more as we earn more" : "Yes, save more as I earn more", desc: "Recommended", on: d.followPay === true },
+        { v: "no", icon: "ban", title: d.couple ? "No, keep our savings the same" : "No, keep my savings the same", desc: "Each account keeps its own setting", on: d.followPay === false },
       ]),
       autoAdvance: () => true,
       valid: () => (d.followPay === null ? "Pick one." : ""),
@@ -327,15 +344,16 @@
 
     // Spending & later income
     list.push({
-      key: "spend", sec: "Spending", title: "Once you stop working, what will you spend a year?",
-      sub: "In today's money, not counting a mortgage. What you spend now is a good start.",
+      key: "spend", sec: "Spending", title: d.couple ? "Once you both stop working, what will you spend a year?" : "Once you stop working, what will you spend a year?",
+      sub: d.couple ? "For the whole household, in today's money, not counting a mortgage. What you spend together now is a good start."
+        : "In today's money, not counting a mortgage. What you spend now is a good start.",
       body: () => chips("annualSpend", [15000, 20000, 25000, 30000, 40000], (v) => `${cur()}${v / 1000}k`) +
         numberInput("annualSpend", "Per year", { money: true, min: 0, step: 500, big: true }) + live(spendLive()),
       live: spendLive,
       valid: () => (num(d.annualSpend) !== null && d.annualSpend >= 0 ? "" : "Enter a yearly amount."),
     });
     list.push({
-      key: "income", sec: "Spending", title: "Will you get any income later on?",
+      key: "income", sec: "Spending", title: d.couple ? "Will either of you get any income later on?" : "Will you get any income later on?",
       sub: "Money that arrives without touching your savings, like the State Pension.",
       body: () => choices("income", [
         { v: "state", icon: "landmark", title: d.couple ? "The State Pension, for both of us" : "The State Pension", desc: `About ${cur()}12,000 a year ${d.couple ? "each, from 67" : "from 67"}` },
@@ -351,11 +369,12 @@
 
     // Accounts
     list.push({
-      key: "accounts", sec: "Accounts", title: "Which of these do you have, or plan to open?",
-      sub: d.edit ? "Your accounts are ticked. Untick one to remove it, tick a new one to add it." : "Pick all that apply. You'll fill each one in next.",
+      key: "accounts", sec: "Accounts", title: d.couple ? "Which of these do either of you have, or plan to open?" : "Which of these do you have, or plan to open?",
+      sub: d.edit ? "Your accounts are ticked. Untick one to remove it, tick a new one to add it."
+        : d.couple ? "Pick all that apply between you. Next you'll say whose they are, then fill each one in." : "Pick all that apply. You'll fill each one in next.",
       body: () => choices("types", TYPES.map((t) => {
         const n = countType(t);
-        return { v: t, icon: TYPE_ICON[t], title: E.PRESETS[t].label, desc: n > 1 ? `You have ${n} of these` : TYPE_BLURB[t], on: n > 0 };
+        return { v: t, icon: TYPE_ICON[t], title: E.PRESETS[t].label, desc: n > 1 ? `You have ${n} of these${d.couple ? " between you" : ""}` : TYPE_BLURB[t], on: n > 0 };
       }), true),
       valid: () => (d.accounts.length ? "" : "Pick at least one, even if it's just cash savings."),
     });
@@ -372,7 +391,7 @@
       const title = e.orig ? e.name : d.couple ? `${ownerPoss(e.owner || "p1")} ${e.owner === "joint" ? P.label.charAt(0).toLowerCase() + P.label.slice(1) : P.label}` : `Your ${P.label}`;
       list.push({
         key: "acc-" + e.k, sec: "Accounts", kicker: `Account ${i + 1} of ${d.accounts.length}`, title: e.orig ? `Your ${e.name}`.replace(/^Your (.+'s )/, "$1") : title, icon: TYPE_ICON[e.type],
-        sub: TYPE_HINT[e.type] || "",
+        sub: accHint(e),
         body: () => `<div class="wiz-row">${accInput(e, "balance", "In it now", { money: true, step: 100, placeholder: "0" })}${accInput(e, "monthly", "Paid in each month", { money: true, step: 10, placeholder: "0" })}</div>
           <div class="wiz-row narrow">${accInput(e, "growth", "Growth a year", { suffix: "%", step: 0.1, placeholder: String(P.growth), note: "optional" })}</div>` + (ISA_TYPES.has(e.type) ? live(isaLive(e)) : ""),
         live: ISA_TYPES.has(e.type) ? () => isaLive(e) : undefined,
@@ -383,8 +402,8 @@
     list.push({
       key: "home", sec: "Home", title: "Do you own a home, or plan to buy one?",
       body: () => choices("home", [
-        { v: "buy", icon: "key-round", title: "I'm planning to buy", desc: "We'll work out the deposit and mortgage" },
-        { v: "own", icon: "house", title: "I own one", desc: "With or without a mortgage" },
+        { v: "buy", icon: "key-round", title: d.couple ? "We're planning to buy" : "I'm planning to buy", desc: d.couple ? "The deposit and mortgage are worked out on both your incomes" : "We'll work out the deposit and mortgage" },
+        { v: "own", icon: "house", title: d.couple ? "We own one" : "I own one", desc: "With or without a mortgage" },
         { v: "none", icon: "ban", title: "Neither, for now", desc: "Renting or living with family" },
       ]),
       autoAdvance: () => true,
@@ -408,7 +427,8 @@
       });
       list.push({
         key: "buy-deposit", sec: "Home", title: "What will pay the deposit?",
-        sub: "Tick the accounts you'll empty when you buy. A Lifetime ISA is made for this.",
+        sub: d.couple ? "Tick the accounts you'll empty when you buy, from either of you. A Lifetime ISA is made for this, and you can each use one."
+          : "Tick the accounts you'll empty when you buy. A Lifetime ISA is made for this.",
         body: () => (usable.length
           ? choices("depositFrom", usable.map((e) => ({ v: e.k, icon: TYPE_ICON[e.type], title: e.orig ? e.name : accName(e) })), true)
           : `<p class="wiz-sub">None of your accounts can be used by then, so the deposit comes from cash.</p>`) +
@@ -472,13 +492,14 @@
 
     // Stop working (No FIRE already means State Pension age)
     if (d.goal !== "none") list.push({
-      key: "retire", sec: "Stop", title: "When would you like to stop working?",
+      key: "retire", sec: "Stop", title: d.couple ? "When would you both like to stop working?" : "When would you like to stop working?",
+      sub: d.couple ? "The plan has you both stop at the same time. Ages here are yours." : undefined,
       body: () => choices("retire", [
-        { v: "auto", icon: "rocket", title: "As early as my money allows", desc: "We'll find the earliest age that works" },
+        { v: "auto", icon: "rocket", title: d.couple ? "As early as our money allows" : "As early as my money allows", desc: "We'll find the earliest age that works" },
         { v: "fixed", icon: "calendar", title: "At a set age", desc: "Check whether it works" },
         { v: "spa", icon: "landmark", title: "At State Pension age", desc: "Normal retirement, no FIRE" },
         { v: "never", icon: "trending-up", title: "Not sure yet", desc: "Just show how it grows" },
-      ]) + (d.retire === "fixed" ? `<div class="wiz-row narrow">${numberInput("retireAge", "Stop at age", { min: d.currentAge + 1, max: d.endAge - 1 })}</div>` : ""),
+      ]) + (d.retire === "fixed" ? `<div class="wiz-row narrow">${numberInput("retireAge", d.couple ? "Stop at your age" : "Stop at age", { min: d.currentAge + 1, max: d.endAge - 1 })}</div>` : ""),
       valid: () => (!d.retire ? "Pick one." : d.retire === "fixed" && !(d.retireAge > d.currentAge && d.retireAge < d.endAge) ? `Pick an age between ${d.currentAge + 1} and ${d.endAge - 1}.` : ""),
       next: d.edit ? "Update my plan" : "Show my plan",
       final: true,
@@ -529,7 +550,8 @@
     const d = draft;
     if (!(d.annualSpend > 0)) return "";
     let s = `That's about <b>${esc(fmt(d.annualSpend / 12))}</b> a month. The classic FIRE number for it is <b>${esc(fmt(d.annualSpend / 0.04))}</b>.`;
-    if (num(d.pay) > 0) s += ` You take home <b>${esc(fmt(d.pay / 12))}</b> a month now.`;
+    const pay = (num(d.pay) || 0) + (d.couple ? num(d.pay2) || 0 : 0);
+    if (pay > 0) s += ` You take home <b>${esc(fmt(pay / 12))}</b> a month${d.couple ? " together" : ""} now.`;
     return s;
   }
   function depositLive() {
@@ -548,7 +570,12 @@
     if (!h || h.boughtAge === null) return "";
     const r = sim.rows.find((x) => x.age >= h.boughtAge - 1e-6) || sim.rows[0];
     let s = `Borrowing about <b>${esc(fmt(h.startLoan / r.inflationIndex))}</b> (today's money). Monthly payment: <b>${esc(fmt(h.payment))}</b>${h.paidOffAge !== null ? `, mortgage-free at <b>${Math.floor(h.paidOffAge)}</b>` : ""}.`;
-    if (num(draft.pay) > 0) s += ` That's ${Math.round((h.payment * 12 / draft.pay) * 100)}% of today's take-home pay.`;
+    // compare with take-home in the first year after buying (both of you, for a couple), so both are in the same money
+    const after = sim.rows.find((x) => x.age >= h.boughtAge + 1 - 1e-6);
+    const payToday = (num(draft.pay) || 0) + (draft.couple ? num(draft.pay2) || 0 : 0);
+    const together = draft.couple ? " together" : "";
+    if (after && after.pay > 0) s += ` That's about ${Math.round(((h.payment * 12) / after.pay) * 100)}% of your take-home pay${together} then.`;
+    else if (payToday > 0) s += ` That's about ${Math.round(((h.payment * 12) / payToday) * 100)}% of today's take-home pay${together}.`;
     return s;
   }
   function ownLive() {

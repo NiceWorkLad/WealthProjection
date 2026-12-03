@@ -84,7 +84,7 @@
     G.assignSlots(accounts);
     return {
       settings: {
-        currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
+        currentAge: 30, endAge: 95, endMode: "age", annualSpend: 25000, swr: 4, inflation: 2.5,
         currency: "£", otherIncome: 12000, otherIncomeAge: 67, allowanceMode: "warn",
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000, costs: true },
@@ -104,7 +104,7 @@
     nextId = 1;
     return {
       settings: {
-        currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
+        currentAge: 30, endAge: 95, endMode: "age", annualSpend: 25000, swr: 4, inflation: 2.5,
         currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67, allowanceMode: "warn",
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS },
@@ -139,6 +139,7 @@
     for (const k in d.settings) if (obj.settings && obj.settings[k] !== undefined) settings[k] = obj.settings[k];
     if (!["auto", "fixed", "spa", "never"].includes(settings.retireMode)) settings.retireMode = "auto";
     if (!["£", "$", "€"].includes(settings.currency)) settings.currency = "£";
+    if (settings.endMode !== "forever") settings.endMode = "age"; // "forever": the money should never run out
     // ISA allowances: "warn" (default), "cap" (payments stop at the limit) or "off". Older files had ignoreAllowances.
     const savedMode = obj.settings && obj.settings.allowanceMode;
     settings.allowanceMode = ALLOWANCE_MODES.includes(savedMode) ? savedMode : obj.settings && obj.settings.ignoreAllowances === true ? "off" : "warn";
@@ -262,6 +263,21 @@
   }
 
   // ---------- settings inputs ----------
+  // "Forever": the money should never run out, so no end age (the plan runs to 110 and checks it isn't shrinking)
+  function paintEndMode() {
+    const forever = state.settings.endMode === "forever";
+    $("#foreverChk").checked = forever;
+    const inp = $('[data-setting="endAge"]');
+    inp.disabled = forever;
+    inp.title = forever ? `Forever: checked to ${E.FOREVER_AGE}, and the money mustn't be shrinking by then` : "";
+  }
+  $("#foreverChk").addEventListener("change", (ev) => {
+    edited();
+    state.settings.endMode = ev.target.checked ? "forever" : "age";
+    paintEndMode();
+    update();
+  });
+
   function bindSettings() {
     document.querySelectorAll("[data-setting]").forEach((inp) => {
       const k = inp.dataset.setting;
@@ -1221,7 +1237,7 @@
         $(".k1", row).textContent = "Income a year";
         $(".v1", row).textContent = fmt(t.safeIncome);
         $(".k2", row).textContent = "Money lasts";
-        $(".v2", row).textContent = !withStops ? "…" : t.lastsTo === null ? `to ${s.endAge}` : `until ${ageStr(t.lastsTo)}`;
+        $(".v2", row).textContent = !withStops ? "…" : t.lastsTo === null ? (s.endMode === "forever" ? "for good" : `to ${s.endAge}`) : `until ${ageStr(t.lastsTo)}`;
         continue;
       }
       if (t.key === "coast") {
@@ -1353,7 +1369,7 @@
     if (g && g.key === "none") {
       const pctN = Math.round(g.progress * 100);
       const cellN = (k, val, sub) => `<div class="fs-cell"><span class="k">${esc(k)}</span><b>${esc(val)}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</div>`;
-      const lasts = g.lastsTo === undefined ? "…" : g.lastsTo === null ? `to ${lastResult.sim.settings.endAge}` : `until ${bothAges(g.lastsTo)}`;
+      const lasts = g.lastsTo === undefined ? "…" : g.lastsTo === null ? lastsTo(lastResult.sim) : `until ${bothAges(g.lastsTo)}`;
       box.innerHTML = `<div class="fs-cells">
         <div class="fs-goal"><span class="k">Your plan</span><b>No FIRE</b><div class="bar"><i style="width:${Math.min(100, pctN)}%"></i></div><span class="s">Income covers ${pctN}% of your spending</span></div>
         ${cellN("Retire at", bothAges(g.retireAge), "State Pension age")}
@@ -1374,7 +1390,7 @@
     const cell = (k, val, sub) => `<div class="fs-cell"><span class="k">${esc(k)}</span><b>${esc(val)}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</div>`;
     const cells = [
       `<div class="fs-goal"><span class="k">Your goal</span><b>${esc(g.name)}</b><div class="bar"><i style="width:${Math.min(100, pct)}%"></i></div><span class="s">${pct >= 100 ? "Reached" : pct + "% there"} · need ${esc(fmt(g.number))}</span></div>`,
-      cell(stopLabel, stopVal, g.key === "coast" ? `then retire at ${g.coastAge}` : g.key === "fire" ? "with money lasting to " + sim.settings.endAge : ""),
+      cell(stopLabel, stopVal, g.key === "coast" ? `then retire at ${g.coastAge}` : g.key === "fire" ? "with money lasting " + lastsTo(sim) : ""),
       cell("Reached at", g.key === "coast" ? `${g.coastAge}` : v(g.reachedAge), "if you keep saving"),
       never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : bothAges(retireAge), shortLine(sim, true)),
     ];
@@ -1529,7 +1545,7 @@
       const last = rows[rows.length - 1];
       tiles.push(tile(`Net worth at ${s.endAge}`, fmt(last.netWorth * sc(last)), "never stopping work", true));
     } else if (autoFailed) {
-      tiles.push(tile("Earliest you can stop", "—", `money doesn't last to ${s.endAge} at these numbers`, true));
+      tiles.push(tile("Earliest you can stop", "—", s.endMode === "forever" ? "money can't last for good at these numbers" : `money doesn't last to ${s.endAge} at these numbers`, true));
     } else {
       tiles.push(tile(state.settings.retireMode === "auto" ? "Earliest you can stop" : state.settings.retireMode === "spa" ? "Normal retirement at" : "Stopping work at",
         `Age ${retireAge}`, (isCouple() ? `${name2()} ${retireAge + ageGap()} · ` : "") + shortLine(sim), true));
@@ -1545,6 +1561,9 @@
         banners.push(`Money runs short from age ${ageStr(g.from)} to ${ageStr(g.to)}: the accounts you can reach run dry before locked ones (like a pension) open. Pay more into accounts you can reach sooner, or stop work later.`);
       }
       if (sh.runsOut) banners.push(`Money runs out at age ${ageStr(sh.outAge)}, and spending isn't covered from then to ${s.endAge}. Spend less, pay in more, or stop work later.`);
+    }
+    if (sim.depleting && sim.ranOutAge === null && state.settings.retireMode !== "never") {
+      banners.push(`Your money lasts to ${s.endAge}, but it's still shrinking then, so it wouldn't last for good. Spend less, pay in more, or stop work later.`);
     }
     $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${ico("info")}<span>${esc(b)}</span></div>`).join("");
 
@@ -1579,7 +1598,7 @@
     $("#legend").innerHTML = legend.join("");
 
     if (state.ui.view === "chart") drawChart();
-    else renderTable(rows, sc, homeOn);
+    else { renderTable(rows, sc, homeOn); drawIncome(); }
     paintFullSum();
   }
 
@@ -1620,15 +1639,18 @@
     const gaps = spans.filter((x) => x.to !== null);
     return { runsOut: !!sim.runsOut, outAge: sim.runsOut && spans.length ? spans[spans.length - 1].from : null, gaps };
   }
+  /** "to 95", or "for good" when the plan is set to last forever. */
+  const lastsTo = (sim) => (sim.settings.endMode === "forever" ? "for good" : `to ${sim.settings.endAge}`);
   /** One line for a tile: "money lasts to 95", "short 51–57, then lasts to 95", "runs out at 82". */
   function shortLine(sim, brief) {
-    const end = sim.settings.endAge;
+    const end = sim.settings.endMode === "forever" ? "for good" : `to ${sim.settings.endAge}`;
     const sh = shortInfo(sim);
-    if (!sh) return brief ? "money lasts" : `money lasts to ${end}`;
+    if (!sh && sim.depleting) return brief ? "lasts, but shrinking" : `lasts to ${sim.settings.endAge}, but shrinking`;
+    if (!sh) return brief ? "money lasts" : `money lasts ${end}`;
     const g = sh.gaps[0];
     const gap = g ? `short ${ageStr(g.from)}–${ageStr(g.to)}` : "";
     if (sh.runsOut) return gap ? `${gap}, runs out at ${ageStr(sh.outAge)}` : `runs out at ${ageStr(sh.outAge)}`;
-    return brief ? `${gap}, then lasts` : `${gap}, then lasts to ${end}`;
+    return brief ? `${gap}, then lasts` : `${gap}, then lasts ${end}`;
   }
 
   function paintRetireStrip(sim, retireAge) {
@@ -2029,6 +2051,7 @@
 
   function drawChart() {
     if (!lastResult) return;
+    drawIncome();
     const { sim, retireAge, fireNum } = lastResult;
     const rows = sim.rows;
     const series = [];
@@ -2069,6 +2092,81 @@
         if (r.mortgagePaid > 0) out.push(`<div class="t-note">Mortgage payments ${fmt(r.mortgagePaid * k)} in the year before</div>`);
         return out.join("");
       } : null,
+    });
+  }
+
+  // ---------- income by year ----------
+  // One bar per year of age (the year from that birthday): take-home pay while working, then
+  // State Pension & other income and what's drawn from savings. A dashed line is spending once retired.
+  function incomeData(sim) {
+    const R = sim.rows;
+    const salaryAcc = sim.accounts.map((a) => a.contribMode === "salary");
+    const rows = [], flows = [];
+    for (let k = 0; k + 1 < R.length; k++) {
+      const base = R[k], f = R[k + 1];
+      flows.push(f);
+      rows.push({ age: base.age, inflationIndex: f.inflationIndex, retired: base.retired, shortfall: f.shortfall, withdrawals: 0 });
+    }
+    const series = [];
+    const add = (name, color, values) => { if (values.some((v) => v > 0.5)) series.push({ name, color, values }); };
+    if (isCouple()) {
+      add(`${poss(name1())} pay`, "var(--series-1)", flows.map((f) => f.pay1));
+      add(`${poss(name2())} pay`, "var(--series-7)", flows.map((f) => f.pay2));
+    } else add("Take-home pay", "var(--series-1)", flows.map((f) => f.pay1));
+    add("State Pension & other income", "var(--series-3)", flows.map((f) => f.otherFull));
+    add("From savings", "var(--series-2)", flows.map((f) => f.withdrawals));
+    const saved = flows.map((f) => (f.contribs || []).reduce((t, c, i) => t + (salaryAcc[i] ? 0 : c), 0));
+    return { rows, flows, series, saved };
+  }
+  function drawIncome() {
+    const panel = $("#incomeChartPanel");
+    if (!lastResult || !state.accounts.length) { panel.hidden = true; return; }
+    const { sim, retireAge } = lastResult;
+    const d = incomeData(sim);
+    panel.hidden = !d.series.length;
+    if (!d.series.length) return;
+    const never = state.settings.retireMode === "never";
+    const s = sim.settings;
+    const markers = [];
+    if (retireAge !== null && !never) markers.push({ age: retireAge, label: `Stop work · ${bothAges(retireAge)}`, kind: "retire" });
+    if (s.otherIncome > 0 && s.otherIncomeAge !== null && s.otherIncomeAge > s.currentAge && s.otherIncomeAge < s.endAge) {
+      markers.push({ age: s.otherIncomeAge, label: `Pension income · ${ageStr(s.otherIncomeAge)}`, kind: "event" });
+    }
+    const spending = d.rows.map((r, i) => (r.retired ? d.flows[i].spending / d.flows[i].inflationIndex : null));
+    const hasSpend = spending.some((v) => v !== null && v > 0);
+    const legend = d.series.map((sr) => `<span class="item"><span class="key" style="background:${sr.color}"></span>${esc(sr.name)}</span>`);
+    if (hasSpend) legend.push(`<span class="item"><span class="line-key main"></span>Spending in retirement</span>`);
+    $("#incomeLegend").innerHTML = legend.join("");
+    const real = state.ui.basis === "real";
+    $("#incomeChartTitle").textContent = real ? "Income by year · today's money" : "Income by year · future money";
+    const year0 = new Date().getFullYear();
+    const age0 = d.rows[0].age;
+    C.render($("#incomeChart"), $("#incomeTip"), {
+      rows: d.rows, series: d.series, basis: state.ui.basis, markers, type: state.ui.chartType,
+      targets: hasSpend ? [{ key: "spend", label: "Spending", real: spending, main: false }] : [],
+      range: zoom, onRange: setZoom, notes: false,
+      yearOf: (age) => year0 + Math.round(age - age0),
+      partner: isCouple() ? { name: name2(), name1: name1(), gap: ageGap() } : null,
+      totalLabel: "Income this year",
+      ranOutAge: never ? null : sim.ranOutAge,
+      shortSpans: never ? [] : sim.shortSpans,
+      fmt, fmtShort,
+      tooltipExtra: (i, k) => {
+        const f = d.flows[i], r = d.rows[i];
+        const out = [];
+        if (!r.retired && f.pay > 0) {
+          const sv = d.saved[i];
+          const left = f.pay - sv - f.mortgagePaid;
+          out.push(`<div class="t-note">Saving ${fmt(sv * k)} (${Math.round((sv / f.pay) * 100)}%)${f.mortgagePaid > 0 ? ` · mortgage ${fmt(f.mortgagePaid * k)}` : ""} · ${fmt(left * k)} left to live on</div>`);
+        }
+        if (r.retired) {
+          if (f.spending > 0) out.push(`<div class="t-note">Spending ${fmt(f.spending * k)}${f.mortgagePaid > 0 ? `, ${fmt(f.mortgagePaid * k)} of it the mortgage` : ""}</div>`);
+          const spare = f.otherFull - f.spending;
+          if (spare > 0.5) out.push(`<div class="t-note">${fmt(spare * k)} more income than you spend (the plan doesn't save it)</div>`);
+          if (f.shortfall > 0) out.push(`<div class="t-note bad">Short by ${fmt(f.shortfall * k)}</div>`);
+        }
+        return out.join("");
+      },
     });
   }
 
@@ -2119,6 +2217,7 @@
       if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v ?? "";
     });
     syncRetireRadios();
+    paintEndMode();
     paintCurrency();
     document.querySelectorAll("[data-couple]").forEach((inp) => { inp.value = state.settings.couple[inp.dataset.couple] ?? ""; });
     document.querySelectorAll("[data-couple-inc]").forEach((inp) => { inp.value = state.settings.couple.income2[inp.dataset.coupleInc] ?? ""; });
@@ -2251,6 +2350,9 @@
   renderFireList();
   boot();
   showPage(pageFromHash());
-  if ("ResizeObserver" in window) new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartPlot"));
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => { if (state.ui.view === "chart") drawChart(); }).observe($("#chartPlot"));
+    new ResizeObserver(() => drawIncome()).observe($("#incomePlot"));
+  }
   else window.addEventListener("resize", drawChart);
 })();

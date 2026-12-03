@@ -149,11 +149,17 @@
     };
   }
 
+  // "Forever": the plan runs to this age, and the money must also not be shrinking at the end
+  const FOREVER_AGE = 110;
+  const FOREVER_CHECK_YEARS = 10;
+
   function normaliseSettings(s) {
     const currentAge = Math.round(num(s.currentAge, 30));
+    const endMode = s.endMode === "forever" ? "forever" : "age";
     return {
       currentAge,
-      endAge: Math.max(currentAge + 1, Math.round(num(s.endAge, 95))),
+      endMode,
+      endAge: Math.max(currentAge + 1, endMode === "forever" ? FOREVER_AGE : Math.round(num(s.endAge, 95))),
       inflation: num(s.inflation, 2.5),
       annualSpend: Math.max(0, num(s.annualSpend, 25000)),
       swr: Math.max(0.1, num(s.swr, 4)),
@@ -330,7 +336,7 @@
 
     function freshYear() {
       return {
-        contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
+        contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0, otherFull: 0, spending: 0,
         mortgagePaid: 0, cashOut: 0, pay: 0, pay1: 0, pay2: 0, capped: 0, bonusUsed: accounts.map(() => 0),
         contribByAcc: accounts.map(() => 0), bonusByAcc: accounts.map(() => 0),
       };
@@ -350,6 +356,8 @@
         retired: retireAge !== null && age >= retireAge,
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
         otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
+        // retired years: all later income (State Pension…) in full, and what was needed (spending + mortgage)
+        otherFull: yr.otherFull, spending: yr.spending,
         cashOut: yr.cashOut, pay: yr.pay, pay1: yr.pay1, pay2: yr.pay2, capped: yr.capped,
         contribs: yr.contribByAcc.slice(), bonusByAcc: yr.bonusByAcc.slice(),
         partnerAge: s.couple.enabled ? age + s.couple.ageGap : null,
@@ -509,20 +517,24 @@
       // 6. drawdown in retirement (spending is in today's money, so inflate it)
       if (retired) {
         let need = (s.annualSpend / 12) * inflationIndex;
+        yr.spending += need + mortgageDue;
         if (s.otherIncome > 0 && s.otherIncomeAge !== null && age >= s.otherIncomeAge) {
           const inc = (s.otherIncome / 12) * inflationIndex;
+          yr.otherFull += inc;
           yr.otherIncome += Math.min(inc, need);
           need = Math.max(0, need - inc);
         }
         // the partner's own later income (State Pension etc.), from the partner's age
         if (s.couple.enabled && s.couple.otherIncome > 0 && s.couple.otherIncomeAge !== null && age + s.couple.ageGap >= s.couple.otherIncomeAge) {
           const inc = (s.couple.otherIncome / 12) * inflationIndex;
+          yr.otherFull += inc;
           yr.otherIncome += Math.min(inc, need);
           need = Math.max(0, need - inc);
         }
         for (const x of s.extraIncome) {
           if ((x.from === null || age >= x.from) && (x.to === null || age < x.to)) {
             const inc = (x.amount / 12) * inflationIndex;
+            yr.otherFull += inc;
             yr.otherIncome += Math.min(inc, need);
             need = Math.max(0, need - inc);
           }
@@ -578,7 +590,13 @@
 
     // runsOut: short at the end of the plan (it never recovers), as opposed to a gap before locked money opens
     const runsOut = shortSpans.length > 0 && shortSpans[shortSpans.length - 1].to === null;
-    return { rows, ranOutAge, runsOut, shortSpans, totals, accountTotals, home: homeSummary, events, settings: s, accounts };
+    // "Forever": still shrinking (in today's money) over the last years means it would run out one day
+    let depleting = false;
+    if (s.endMode === "forever" && retireAge !== null && rows.length > FOREVER_CHECK_YEARS + 1 && opts.untilAge === undefined) {
+      const end = rows[rows.length - 1], before = rows[rows.length - 1 - FOREVER_CHECK_YEARS];
+      depleting = before.age >= retireAge && end.total / end.inflationIndex < (before.total / before.inflationIndex) * 0.99 - 1;
+    }
+    return { rows, ranOutAge, runsOut, shortSpans, depleting, lastsForever: s.endMode === "forever" && ranOutAge === null && !depleting, totals, accountTotals, home: homeSummary, events, settings: s, accounts };
   }
 
   function isAccessible(account, age) {
@@ -608,7 +626,8 @@
     const s = normaliseSettings(rawSettings);
     for (let age = s.currentAge; age < s.endAge; age++) {
       const set = settingsForAge ? settingsForAge(age) : rawSettings;
-      if (simulate(rawAccounts, set, age).ranOutAge === null) return age;
+      const sim = simulate(rawAccounts, set, age);
+      if (sim.ranOutAge === null && !sim.depleting) return age;
     }
     return null;
   }
@@ -782,7 +801,7 @@
   }
 
   const api = {
-    PRESETS, simulate, normaliseStages, MAX_STAGES, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment, affordableAge, withBuyAge,
+    PRESETS, simulate, normaliseStages, MAX_STAGES, FOREVER_AGE, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment, affordableAge, withBuyAge,
     fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
     spaAge: (raw) => spaAge(raw, normaliseSettings(raw)),
     normaliseAccount, normaliseSettings, Tax,

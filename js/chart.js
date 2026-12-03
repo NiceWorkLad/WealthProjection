@@ -14,7 +14,9 @@
  *               net contributions within each value, drawn solid under a lighter growth part
  *   showPaid    split each part into paid in / growth (needs `paid` on the series)
  *   debt        optional { name, values: nominal per row }: hatched band below zero
- *   targets     [{ key, label, real: today's-money value per row, main }]: dashed lines (FIRE types)
+ *   targets     [{ key, label, real: today's-money value per row, main }]: dashed lines (FIRE types).
+ *               A null value leaves a gap (e.g. spending, shown only once retired)
+ *   notes       false: leave out the "withdrew / short in the year before" notes in the readout
  *   basis       "real" (today's money) or "nominal"
  *   markers     [{ age, label, kind: "retire" | "event" }]
  *   ranOutAge   age money runs short, or null
@@ -59,6 +61,7 @@
       rows: allRows, series, debt, basis, targets = [], markers = [], ranOutAge, shortSpans, fmt, fmtShort,
       tooltipExtra, totalLabel = "Total", yearOf, invested, partner,
     } = o;
+    const clipId = (svg.id || "chart") + "-clip"; // one per chart, so two charts on a page don't share it
     const bars = o.type !== "area";
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     tooltip.hidden = true;
@@ -91,9 +94,12 @@
     // the paid-in part of each value (null: not split, e.g. home equity)
     const pv = rows.map((r, i) => series.map((sr, k) => (o.showPaid && sr.paid ? Math.max(0, Math.min(vals[i][k], sr.paid[i + off] * scale(r))) : null)));
     const splitAny = pv.some((p) => p.some((v) => v !== null));
-    const tVals = targets.map((t) => rows.map((r, i) => (basis === "real" ? t.real[i + off] : t.real[i + off] * r.inflationIndex)));
+    const tVals = targets.map((t) => rows.map((r, i) => {
+      const v = t.real[i + off];
+      return v === null || v === undefined ? null : basis === "real" ? v : v * r.inflationIndex;
+    }));
     const maxTotal = Math.max(0, ...cum.map((c) => c[c.length - 1]));
-    const maxTarget = Math.max(0, ...tVals.flat());
+    const maxTarget = Math.max(0, ...tVals.flat().filter((v) => v !== null));
     // In today's money targets are flat, so show them in full. In future money they inflate
     // away: don't let them squash the bands; they're clipped instead.
     const targetForScale = basis === "real" ? maxTarget : Math.min(maxTarget, Math.max(maxTotal * 1.5, ...tVals.map((v) => v[0] || 0)));
@@ -115,7 +121,7 @@
     const y = (v) => M.top + ph - ((v - yMin) / (yMax - yMin)) * ph;
 
     const defs = el("defs", {}, svg);
-    const cp = el("clipPath", { id: "plotclip" }, defs);
+    const cp = el("clipPath", { id: clipId }, defs);
     el("rect", { x: M.left, y: M.top - 1, width: pw, height: ph + 2 }, cp);
     const pat = el("pattern", { id: "debtHatch", patternUnits: "userSpaceOnUse", width: 7, height: 7, patternTransform: "rotate(45)" }, defs);
     el("rect", { width: 7, height: 7, style: "fill:var(--debt-bg)" }, pat);
@@ -223,9 +229,14 @@
     // FIRE targets: dashed lines, labelled at the right edge (stacked so labels don't collide)
     const labelYs = [];
     targets.forEach((t, j) => {
-      const line = rows.map((r, i) => [x(r.age), y(tVals[j][i])]);
-      el("path", { d: pts(line), class: "target" + (t.main ? " main" : ""), "clip-path": "url(#plotclip)" }, svg);
-      const endY = y(tVals[j][rows.length - 1]);
+      // one path per unbroken run of values (a null leaves a gap)
+      let run = [];
+      const flush = () => { if (run.length > 1) el("path", { d: pts(run), class: "target" + (t.main ? " main" : ""), "clip-path": `url(#${clipId})` }, svg); run = []; };
+      rows.forEach((r, i) => { if (tVals[j][i] === null) flush(); else run.push([x(r.age), y(tVals[j][i])]); });
+      flush();
+      const lastI = tVals[j].map((v, i) => (v === null ? -1 : i)).reduce((a, b) => Math.max(a, b), -1);
+      if (lastI < 0) return;
+      const endY = y(tVals[j][lastI]);
       if (endY < M.top || endY > M.top + ph) return;
       const cls = "target-label" + (t.main ? " main" : "");
       if (compact) {
@@ -296,7 +307,11 @@
         d.setAttribute("cx", xx); d.setAttribute("cy", y(cum[i][j + 1]));
         d.setAttribute("r", j === k ? 6 : 4.5);
       });
-      tDots.forEach((d, j) => { d.setAttribute("cx", xx); d.setAttribute("cy", y(tVals[j][i])); });
+      tDots.forEach((d, j) => {
+        const tv = tVals[j][i];
+        d.setAttribute("visibility", tv === null ? "hidden" : "visible");
+        d.setAttribute("cx", xx); if (tv !== null) d.setAttribute("cy", y(tv));
+      });
       bandEls.forEach((b, j) => b.classList.toggle("dim", k >= 0 && j !== k));
       svg.classList.toggle("hovering", k >= 0);
 
@@ -341,16 +356,16 @@
           `<div class="t-bar"><i style="width:${Math.min(100, pct)}%"></i></div>` +
           `<div class="t-goal-s">${fmt(inv)} invested of ${fmt(tv)}${invested && Math.abs(inv - total) > 1 ? " · home not counted" : ""}</div></div>`);
       }
-      const others = targets.map((t, j) => [t, j]).filter(([t]) => !t.main);
+      const others = targets.map((t, j) => [t, j]).filter(([t, j]) => !t.main && tVals[j][i] !== null);
       if (others.length) {
         parts.push(`<div class="t-others">${others.map(([t, j]) => {
-          const ok = inv >= tVals[j][i] - 1e-6;
+          const ok = inv >= tVals[j][i] - 0.5; // within 50p counts as met
           return `<span class="${ok ? "ok" : ""}">${ok && root.WealthIcons ? root.WealthIcons.ico("check") : ""}${esc(t.label)} ${fmtShort(tVals[j][i])}</span>`;
         }).join("")}</div>`);
       }
       if (tooltipExtra) parts.push(tooltipExtra(i + off, scale(r)));
-      if (r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} in the year before</div>`);
-      if (r.shortfall > 0) parts.push(`<div class="t-note bad">Short by ${fmt(r.shortfall * scale(r))} in the year before</div>`);
+      if (o.notes !== false && r.withdrawals > 0) parts.push(`<div class="t-note">Withdrew ${fmt(r.withdrawals * scale(r))} in the year before</div>`);
+      if (o.notes !== false && r.shortfall > 0) parts.push(`<div class="t-note bad">Short by ${fmt(r.shortfall * scale(r))} in the year before</div>`);
       tooltip.innerHTML = parts.join("");
       tooltip.hidden = false;
       tooltip.classList.toggle("live", !idle);

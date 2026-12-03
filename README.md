@@ -187,11 +187,30 @@ Spending comes out of each account's growth first and then what was paid in, so 
   progress towards your FIRE target, which other targets you've passed, and withdrawals or shortfalls.
   The band under the pointer is highlighted.
 
+## Income by year
+
+A second chart under the projection, one bar per year of age (the year from that birthday), in today's or future
+money like the main chart, and zoomed with it:
+
+- **Take-home pay** while working (one band each for a couple).
+- **State Pension & other income** once retired, in full, and **From savings**: what's withdrawn (including any
+  mortgage payments).
+- A dashed **Spending** line for the retired years (spending plus mortgage), so short years stand out; they're
+  shaded as on the main chart.
+- The readout beside it shows, for working years, what's saved from pay, the mortgage and what's left to live on;
+  for retired years, spending, any income beyond it (the plan doesn't save it), and any shortfall.
+
+## How long the money lasts
+
+**Money lasts until age** (the end of the plan), or tick **Forever**: the plan runs to 110 and, as well as never
+running short, your savings (in today's money) mustn't be smaller at 110 than 10 years before. "As early as the money
+allows" then finds the earliest age that lasts for good, which is usually a few years later than to 95.
+
 ## Walkthrough
 
 **Walk me through** opens a full-screen, one-question-per-page guide, like a short quiz:
 
-1. **You**: age, and how long the money should last
+1. **You**: age, and how long the money should last (to an age, or forever)
 2. **Income**: take-home pay, how your pay grows (career presets such as *Tech & software* or
    *Steady / public sector*, or your own rate), and whether your savings rise with it
 3. **Spending**: what you'll spend once you stop, and other income later (State Pension…)
@@ -250,9 +269,9 @@ Plans saved before the ISA switch existed keep their setting (**Ignore these lim
 ## Versions and What's new
 
 The version is set in one place, `<meta name="app-version">` in `index.html`, and shown next to the name in the
-toolbar (`v1.1.1`). It links to `changes.html`, the What's new page, and says **New** to returning visitors until
+toolbar (`v1.2`). It links to `changes.html`, the What's new page, and says **New** to returning visitors until
 they've opened it (the last version seen is kept in localStorage as `wealthprojection:seen-version`).
-For a release: bump the meta tag, the `v1.1.1` text beside it and `package.json`, and add a section at the
+For a release: bump the meta tag, the `v1.2` text beside it and `package.json`, and add a section at the
 top of `changes.html`.
 Your plan is never sent anywhere. The only thing that leaves the browser is feedback you choose to send.
 

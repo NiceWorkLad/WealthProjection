@@ -478,3 +478,48 @@ test("a gap before a pension opens is a short spell, not running out", () => {
   assert.equal(broke.runsOut, true);
   assert.equal(broke.shortSpans[0].to, null);
 });
+
+// ---------------------------------------------------------------------------
+// Income by year, and "Forever"
+// ---------------------------------------------------------------------------
+
+test("retired years record spending (with mortgage) and later income in full", () => {
+  const set = { currentAge: 60, endAge: 70, inflation: 0, annualSpend: 10000, swr: 4, otherIncome: 15000, otherIncomeAge: 65 };
+  const { rows } = E.simulate([{ balance: 200000, growth: 0 }], set, 60);
+  close(rows[1].spending, 10000);
+  close(rows[1].otherFull, 0);
+  close(rows[6].otherFull, 15000); // 65 on: the whole State Pension, though only £10,000 is needed
+  close(rows[6].otherIncome, 10000);
+  close(rows[6].withdrawals, 0);
+});
+
+test("Forever runs the plan to 110 and keeps the age that was set", () => {
+  const s = E.normaliseSettings({ currentAge: 30, endAge: 90, endMode: "forever" });
+  assert.equal(s.endAge, E.FOREVER_AGE);
+  assert.equal(s.endMode, "forever");
+  assert.equal(E.normaliseSettings({ currentAge: 30, endAge: 90 }).endAge, 90);
+});
+
+test("Forever: a pot that shrinks in real terms doesn't count as lasting", () => {
+  const base2 = { currentAge: 60, inflation: 0, annualSpend: 20000, swr: 4 };
+  // 4% growth on £1m = £40k a year: spending £20k lasts for good
+  const ok = E.simulate([{ balance: 1000000, growth: 4 }], { ...base2, endMode: "forever" }, 60);
+  assert.equal(ok.depleting, false);
+  assert.equal(ok.lastsForever, true);
+  // £2m at 0%: £20k a year lasts past 110 but is shrinking all the way
+  const shrink = E.simulate([{ balance: 2000000, growth: 0 }], { ...base2, endMode: "forever" }, 60);
+  assert.equal(shrink.ranOutAge, null);
+  assert.equal(shrink.depleting, true);
+  assert.equal(shrink.lastsForever, false);
+});
+
+test("Forever needs you to work longer than a set end age", () => {
+  const set = { currentAge: 40, inflation: 2, annualSpend: 20000, swr: 4 };
+  const accs = [{ balance: 100000, monthly: 1500, growth: 6 }];
+  const to90 = E.earliestSustainableAge(accs, { ...set, endAge: 90 });
+  const forever = E.earliestSustainableAge(accs, { ...set, endMode: "forever" });
+  assert.ok(to90 !== null && forever !== null);
+  assert.ok(forever > to90, `forever ${forever} should be later than ${to90}`);
+  const sim = E.simulate(accs, { ...set, endMode: "forever" }, forever);
+  assert.equal(sim.lastsForever, true);
+});

@@ -74,7 +74,7 @@
     return {
       edit: false,
       couple: null, name1: "", name2: "", age2: age, pay2: "", scale2: null, customGrowth2: 3, otherIncome2: 12000, otherIncomeAge2: 67,
-      currentAge: age, endAge: num(s.endAge) ?? 95,
+      currentAge: age, endAge: num(s.endAge) ?? 95, endMode: s.endMode === "forever" ? "forever" : "age",
       pay: "", scale: null, customGrowth: 3, followPay: null,
       annualSpend: num(s.annualSpend) ?? 25000,
       income: null, otherIncome: 12000, otherIncomeAge: 67,
@@ -108,7 +108,7 @@
       couple: !!c.enabled, name1: c.name1 || "", name2: c.name2 || "", age2: num(c.age2) ?? age,
       pay2: c2.pay ?? "", scale2: c2.scale || "average", customGrowth2: c2.customGrowth ?? 3,
       otherIncome2: num(c.otherIncome2) ?? 12000, otherIncomeAge2: num(c.otherIncomeAge2) ?? 67,
-      currentAge: age, endAge: num(s.endAge) ?? 95,
+      currentAge: age, endAge: num(s.endAge) ?? 95, endMode: s.endMode === "forever" ? "forever" : "age",
       pay: inc.pay ?? "", scale: inc.scale || "average", customGrowth: inc.customGrowth ?? 3, followPay: !!inc.followPay,
       annualSpend: num(s.annualSpend) ?? 25000,
       income: other > 0 ? (other === 12000 && +s.otherIncomeAge === 67 ? "state" : "other") : "none",
@@ -168,7 +168,7 @@
         : { enabled: false };
     return {
       swr: d.edit ? st.swr : 4, inflation: d.edit ? st.inflation : 2.5,
-      currentAge: d.currentAge, endAge: d.endAge, annualSpend: num(d.annualSpend) ?? 0,
+      currentAge: d.currentAge, endAge: d.endAge, endMode: d.endMode === "forever" ? "forever" : "age", annualSpend: num(d.annualSpend) ?? 0,
       otherIncome: d.income === "none" ? 0 : num(d.otherIncome) ?? 0,
       otherIncomeAge: d.income === "none" ? "" : d.otherIncomeAge,
       retireMode: d.goal === "none" ? "spa" : d.retire || "auto", retireAge: d.retireAge,
@@ -297,8 +297,13 @@
       key: "horizon", sec: "You", title: "How long should your money last?",
       sub: d.couple ? `Until you reach this age (your age, not ${possOf(n2()) === "Your partner's" ? "your partner's" : possOf(n2())}). Plan long: it's safer to have money left over.`
         : "The plan checks your money lasts to this age. Plan long: it's safer to have money left over.",
-      body: () => chips("endAge", [85, 90, 95, 100], (v) => `To ${v}`) + numberInput("endAge", "Or type an age", { min: 40, max: 110, suffix: "years old" }),
-      valid: () => (d.endAge > d.currentAge + 1 && d.endAge <= 110 ? "" : `Pick an age between ${d.currentAge + 2} and 110.`),
+      body: () => choices("endMode", [
+        { v: "age", icon: "calendar", title: "To an age", desc: "Pick how long it needs to last", on: d.endMode !== "forever" },
+        { v: "forever", icon: "infinity", title: "Forever", desc: "Never runs out: it mustn't still be shrinking by 110", on: d.endMode === "forever" },
+      ]) + (d.endMode === "forever" ? ""
+        : chips("endAge", [85, 90, 95, 100], (v) => `To ${v}`) + numberInput("endAge", "Or type an age", { min: 40, max: 110, suffix: "years old" })),
+      autoAdvance: (v) => v === "forever",
+      valid: () => (d.endMode === "forever" || (d.endAge > d.currentAge + 1 && d.endAge <= 110) ? "" : `Pick an age between ${d.currentAge + 2} and 110.`),
     });
 
     // Income

@@ -987,3 +987,46 @@ body.chart-full { overflow: hidden; }
 .fit-chip { display: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; border: 1.5px solid var(--series-6); color: var(--fg); padding: 2px 6px; margin-left: 6px; vertical-align: 2px; line-height: 1.4; }
 .fire-row.fit .fit-chip { display: inline-block; }
 .wiz-badge { display: inline-block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; border: 1.5px solid var(--series-6); color: var(--fg); padding: 2px 7px; margin-left: 6px; vertical-align: 3px; }
+
+/* ---------- version marker ---------- */
+.ver { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); text-decoration: none; border: 1px solid var(--line); padding: 1px 6px; position: relative; white-space: nowrap; }
+.ver:hover, .ver:focus-visible { color: var(--fg); border-color: var(--fg); }
+.ver.new { color: var(--fg); border-color: var(--accent); }
+.ver.new::after { content: "New"; margin-left: 5px; color: var(--accent); }
+
+/* ---------- contribution stages (account card) ---------- */
+.stages { margin-top: 14px; padding: 12px; background: var(--chrome-2); border: 1px solid var(--hair); }
+.stages .field input { background: var(--chrome); }
+.stage-list:empty { display: none; }
+.stage-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: end; margin-bottom: 8px; }
+.stage-row .icon { margin-bottom: 4px; }
+.stage-sum:empty { display: none; }
+.stage-sum { margin: 2px 0 8px; font-size: 12.5px; }
+
+/* ---------- ISA allowance switch ---------- */
+.allow-plain { display: flex; flex-direction: column; gap: 8px; }
+.allow-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.allow-plain .allow-mode { margin-top: 0; }
+.allow-mode-k { font-size: 12.5px; color: var(--muted); }
+.allow-mode .seg button { font-size: 12.5px; padding: 4px 10px; }
+.allow-cap { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.allow-cap .i { flex: none; margin-top: .15em; }
+
+/* ---------- full screen: pages and the investing dial ---------- */
+.fs-bar { display: none; }
+#chartPanel.full .fs-bar { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin: 0 0 12px; }
+.fs-nav { display: flex; gap: 6px; }
+.fs-nav [aria-current="page"] { background: var(--fg); color: var(--chrome); border-color: var(--fg); }
+.fs-dial { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; flex: 1 1 420px; min-width: 0; padding: 6px 12px; border: 1px solid var(--line); }
+.fs-dial.moved { border-color: var(--accent); }
+.fs-dial-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }
+.fs-dial input[type="range"] { flex: 1 1 180px; max-width: 360px; accent-color: var(--accent); }
+.fs-dial output { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 9.5em; }
+.fs-dial-s { font-size: 12.5px; color: var(--muted); flex: 1 1 220px; }
+@media (max-width: 700px) {
+  .fs-dial { flex-basis: 100%; }
+  .fs-dial input[type="range"] { flex-basis: 100%; max-width: none; order: 2; }
+  .fs-dial output { min-width: 0; }
+  .fs-dial-s { order: 3; flex-basis: 100%; }
+  .fs-dial .btn { order: 4; }
+}

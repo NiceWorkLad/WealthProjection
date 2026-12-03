@@ -26,6 +26,7 @@ Each account has:
 | Bonus / match % | Added on top of contributions, e.g. LISA 25% bonus, pension tax relief, employer match |
 | …on max per year | Cap on contributions that earn the bonus (LISA: £4,000) |
 | Stop paying in at age | e.g. LISA contributions end at 50 |
+| Change payments later | Up to 6 changes by age: from 35 pay £600 a month, from 55 pay 0 (stops). Yearly rises carry on from each new amount. A blank amount is ignored |
 | Accessible from age | Locked until then (pension 57, LISA 60). Drawdown skips it until it unlocks |
 | Early exit penalty % | Lost if you cash out before the access age, unless it's for a home (LISA: 25%) |
 | Spend from this in retirement | Untick for things you won't sell |
@@ -43,8 +44,16 @@ and says which account and from what age:
 - **£12,000 a year into cash ISAs** for under-65s, from 6 April 2027.
 - **£60,000 a year into pensions** (the annual allowance; carry forward and the high-earner taper aren't modelled).
 
-The account cards show the same warnings. **Ignore these limits** turns the checks off (and **Turn them back on** brings
-them back). The projection itself isn't capped: it warns, it doesn't move your money.
+The account cards show the same warnings. A switch under them, **Over the ISA limits**, has three settings:
+
+- **Warn me** (the default): pay in what you entered and list the years it's over.
+- **Cap at the limit**: ISA payments stop at the allowances each year, per person. Accounts higher up the Overview
+  are filled first, a Lifetime ISA also stops at £4,000 and cash ISAs at £12,000 (from April 2027, under 65). The
+  amount held back isn't invested anywhere; the panel says how much it is, so you can add a general investment
+  account for it. Pensions are never capped, only warned about.
+- **Ignore**: no checks at all.
+
+Years run from today, not from 6 April, so the checks are a close guide rather than exact tax years.
 
 ### Workplace pensions as a % of salary
 
@@ -143,7 +152,12 @@ only, never your home.
 Under the headline tiles, the **Retirement** strip follows your money after you stop working, in
 today's money: net worth when you stop, what you draw each year on average (and what pensions and
 other income add), the lowest point, and what's left at the end of the plan (investments and net
-worth including your home), or the age it runs out. **Stop working** can also be set to
+worth including your home), or when money runs short. A **short spell** (money you can reach runs dry
+before a pension or Lifetime ISA opens, then it lasts) is shown as e.g. *short 51–57*, and only those years
+are shaded on the chart; **runs out** is kept for money that doesn't last to the end of the plan.
+Spending comes out of each account's growth first and then what was paid in, so the chart's
+*Paid in vs growth* shading keeps showing your deposits for as long as they're really there.
+**Stop working** can also be set to
 **At State Pension age** for a normal, no-FIRE retirement.
 
 ## Chart
@@ -153,7 +167,12 @@ worth including your home), or the age it runs out. **Stop working** can also be
   click it to jump), or drag across the chart itself with the mouse. The money axis rescales to the
   years shown. **All years** or a double-click on the chart shows everything again. The handles are
   sliders too: ← → a year, Shift for 5. The zoom lasts for the visit; it isn't saved.
-- **Full screen** button (Esc to leave).
+- **Full screen** button (Esc to leave). It has **Projection** and **Your plan** buttons, and an **Investing**
+  dial: slide it to invest more or less of your take-home pay (both of you, for a couple). Every £ a month payment
+  and later change scales by the same factor, so the mix between accounts stays the same, and ISA payments stop
+  at the allowances (unless the checks are set to Ignore). % of salary pensions aren't changed. It's a what-if
+  until you press **Use these amounts**; leaving full screen or **Reset** drops it. With no take-home pay entered
+  it works as a % of what you pay in now.
 - Arrow keys work across the app: ← → on switches, ↑ ↓ between Overview rows (Alt+↑ ↓ moves an
   account), ↑ ↓ through tick-box lists.
 - The panel beside the chart (below it on narrow screens, at a fixed height so hovering never moves the
@@ -221,6 +240,15 @@ colours: they're checked for colour-blind separation.
 ## Data
 
 Saved in your browser's localStorage. Use **Export** / **Import** to move it between devices as JSON.
+Plans saved before the ISA switch existed keep their setting (**Ignore these limits** becomes **Ignore**).
+
+## Versions and What's new
+
+The version is set in one place, `<meta name="app-version">` in `index.html`, and shown next to the name in the
+toolbar (`v1.1`). It links to `changes.html`, the What's new page, and says **New** to returning visitors until
+they've opened it (the last version seen is kept in localStorage as `wealthprojection:seen-version`).
+For a release: bump the meta tag, the `v1.1` text beside it and `package.json`, and add a section at the
+top of `changes.html`.
 Your plan is never sent anywhere. The only thing that leaves the browser is feedback you choose to send.
 
 ## Feedback
@@ -260,6 +288,7 @@ To change the username or password, edit `config/admin_user.key` or `config/admi
 
 - `privacy.html`: the UK GDPR privacy notice (plan stays in the browser; feedback, visitor stats and server logs, with
   lawful basis, retention and rights).
+- `changes.html`: What's new, newest first (see Versions).
 - `terms.html`: terms of use, the "not financial advice / not FCA regulated" disclaimer, and the accessibility statement.
 - The app's footer carries a short disclaimer and links to both; the feedback form links to the privacy notice.
 - `LICENSE`: all rights reserved, plus the font and icon licences.

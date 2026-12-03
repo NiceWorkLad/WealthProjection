@@ -8,6 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#d52b1e">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d52b1e'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7h6v6'/%3E%3Cpath d='m22 7-8.5 8.5-5-5L2 17'/%3E%3C/g%3E%3C/svg%3E">
+  <meta name="app-version" content="1.1.0">
   <meta name="feedback-endpoint" content="https://feedback.whittleadams.com/api/feedback">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -15,7 +16,7 @@
   <header class="bar">
     <div class="bar-inner">
       <div class="brand">
-        <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1></div>
+        <div class="brand-row"><svg data-icon="trending-up"></svg><h1><b>Wealth Projection</b></h1><a class="ver" id="verLink" href="changes.html">v1.1</a></div>
         <span class="sub" id="brandSub">Every account compounding on its own terms · saved in this browser only</span>
       </div>
       <nav class="tabs" aria-label="Pages">
@@ -309,6 +310,20 @@
           </div>
           <button type="button" class="btn sm" id="fullBtn" aria-pressed="false"><svg data-icon="maximize-2"></svg><span>Full screen</span></button>
         </div>
+        <div class="fs-bar" id="fsBar">
+          <nav class="fs-nav" aria-label="Pages">
+            <button type="button" class="btn sm" data-fs-page="projection" aria-current="page"><svg data-icon="chart-area"></svg>Projection</button>
+            <button type="button" class="btn sm" data-fs-page="plan"><svg data-icon="layout-list"></svg>Your plan</button>
+          </nav>
+          <div class="fs-dial" id="fsDial">
+            <label for="rateDial" class="fs-dial-k">Investing</label>
+            <input type="range" id="rateDial" min="0" max="100" step="1" aria-describedby="rateSub">
+            <output id="rateOut" for="rateDial"></output>
+            <span class="fs-dial-s" id="rateSub"></span>
+            <button type="button" class="btn sm primary" id="rateApply" hidden>Use these amounts</button>
+            <button type="button" class="btn sm" id="rateReset" hidden>Reset</button>
+          </div>
+        </div>
         <div class="full-sum" id="fullSum"></div>
         <div class="legend-row">
           <div id="legend" class="legend"></div>
@@ -360,7 +375,7 @@
 
   <footer class="app-foot">
     <p><strong>Illustration only, not financial advice.</strong> Projections use the assumptions you enter and aren't guaranteed: investments can fall as well as rise. I'm not regulated by the FCA. For guidance, try <a href="https://www.moneyhelper.org.uk" rel="noopener">MoneyHelper</a> or a regulated adviser.</p>
-    <p><a href="terms.html">Terms &amp; disclaimer</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html#accessibility">Accessibility</a> · © 2026 Louis Whittle-Adams</p>
+    <p><a href="terms.html">Terms &amp; disclaimer</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html#accessibility">Accessibility</a> · <a href="changes.html">What's new</a> · © 2026 Louis Whittle-Adams</p>
   </footer>
 
   <template id="accountTpl">
@@ -444,6 +459,13 @@
         <label class="field check span2">
           <input type="checkbox" data-field="includeInDrawdown"> Spend from this in retirement
         </label>
+      </div>
+
+      <div class="stages">
+        <div class="cashout-title">Change payments later <small>e.g. pay more from 35, stop at 55</small></div>
+        <div class="stage-list"></div>
+        <p class="stage-sum hint"></p>
+        <button type="button" class="btn sm" data-act="add-stage"><svg data-icon="plus"></svg>Add a change</button>
       </div>
 
       <div class="cashout">

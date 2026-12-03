@@ -18,6 +18,8 @@
  *   basis       "real" (today's money) or "nominal"
  *   markers     [{ age, label, kind: "retire" | "event" }]
  *   ranOutAge   age money runs short, or null
+ *   shortSpans  [{from, to}] the spells when money runs short (to null: to the end); shaded instead of
+ *               everything after ranOutAge when given
  *   yearOf(age) calendar year for an age, for the tooltip
  *   fmt, fmtShort, tooltipExtra(i, scale), totalLabel
  */
@@ -54,7 +56,7 @@
 
   function render(svg, tooltip, o) {
     const {
-      rows: allRows, series, debt, basis, targets = [], markers = [], ranOutAge, fmt, fmtShort,
+      rows: allRows, series, debt, basis, targets = [], markers = [], ranOutAge, shortSpans, fmt, fmtShort,
       tooltipExtra, totalLabel = "Total", yearOf, invested, partner,
     } = o;
     const bars = o.type !== "area";
@@ -146,9 +148,12 @@
       xl2.textContent = partner.name;
     }
 
-    if (ranOutAge !== null && ranOutAge !== undefined) {
-      const rx = Math.max(M.left, xs(ranOutAge));
-      if (rx < M.left + pw) el("rect", { x: rx, y: M.top, width: M.left + pw - rx, height: ph, class: "runout" }, svg);
+    const spells = Array.isArray(shortSpans) ? shortSpans
+      : ranOutAge !== null && ranOutAge !== undefined ? [{ from: ranOutAge, to: null }] : [];
+    for (const sp of spells) {
+      const rx = Math.max(M.left, xs(sp.from));
+      const rEnd = sp.to === null ? M.left + pw : Math.min(M.left + pw, xs(sp.to));
+      if (rx < rEnd) el("rect", { x: rx, y: M.top, width: rEnd - rx, height: ph, class: "runout" }, svg);
     }
 
     // bands

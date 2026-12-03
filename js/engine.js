@@ -1,7 +1,8 @@
 /*
  * WealthProjection engine — pure functions, no DOM.
  *
- * Each account compounds on its own: growth rate, fees, monthly contributions,
+ * Each account compounds on its own: growth rate, fees, monthly contributions
+ * (optionally in stages, e.g. £280 a month now, £600 from 35, nothing from 55),
  * yearly contribution increases, a bonus/match on contributions (optionally
  * capped per year), an age when contributions stop and an age when the money
  * becomes accessible. An account can be cashed out at an age — all of it
@@ -99,7 +100,26 @@
       penEmployer: Math.max(0, num(a.penEmployer, 3)),
       penMethod: ["ras", "net", "sacrifice"].includes(a.penMethod) ? a.penMethod : "ras",
       penBasis: a.penBasis === "full" ? "full" : "qualifying",
+      stages: normaliseStages(a.stages),
     };
+  }
+
+  /**
+   * Later contribution stages: from `age` (the owner's age) pay `monthly` a month instead, rising
+   * from then on like the first amount. 0 pauses payments. Sorted by age; one stage per age.
+   */
+  const MAX_STAGES = 6;
+  function normaliseStages(list) {
+    if (!Array.isArray(list)) return [];
+    const byAge = new Map();
+    for (const st of list) {
+      if (!st || typeof st !== "object") continue;
+      const age = optNum(st.age);
+      const monthly = optNum(st.monthly); // blank = not filled in yet, so ignored; 0 = stop paying in
+      if (age === null || age < 0 || age > 130 || monthly === null) continue;
+      byAge.set(Math.round(age), Math.max(0, monthly));
+    }
+    return [...byAge].sort((x, y) => x[0] - y[0]).slice(0, MAX_STAGES).map(([age, monthly]) => ({ age, monthly }));
   }
 
   function normaliseHome(h) {
@@ -146,6 +166,9 @@
       home: normaliseHome(s.home),
       income: normaliseIncome(s.income, num(s.inflation, 2.5)),
       couple: normaliseCouple(s, currentAge),
+      // "cap": ISA payments stop at the yearly allowances; "warn" and "off" leave them as entered
+      capAllowances: s.allowanceMode === "cap",
+      startDate: optNum(s.startDate) === null ? Date.now() : optNum(s.startDate), // today, for dated rules (cash ISA limit)
     };
   }
 
@@ -251,19 +274,32 @@
 
     const bal = accounts.map((a) => a.balance);
     // net contributions per account: the starting balance plus everything paid in (bonus and
-    // match included), less withdrawals. Money taken out comes off pro rata, the way a cost basis
-    // would, so what's left splits fairly between money paid in and growth.
+    // match included), less withdrawals. Money taken out comes from growth first, then from what
+    // was paid in, so the chart keeps showing your deposits for as long as they're really there.
     const paid = accounts.map((a) => a.balance);
     const takeOut = (i, amount) => {
-      if (bal[i] > 0) paid[i] -= paid[i] * Math.min(1, amount / bal[i]);
-      bal[i] -= amount;
+      const growth = Math.max(0, bal[i] - paid[i]);
+      if (amount > growth) paid[i] = Math.max(0, paid[i] - (amount - growth));
+      bal[i] = Math.max(0, bal[i] - amount);
+      if (paid[i] > bal[i]) paid[i] = bal[i];
     };
     // partner's accounts run on the partner's age
     const off = accounts.map((a) => (s.couple.enabled && a.owner === "p2" ? s.couple.ageGap : 0));
     const incomeOf = (i) => (s.couple.enabled && accounts[i].owner === "p2" ? s.couple.income : s.income);
     const closed = accounts.map(() => false);
     const cashedOut = accounts.map(() => false);
-    const accountTotals = accounts.map(() => ({ contributions: 0, bonuses: 0, cashOut: 0, penalty: 0, withdrawals: 0 }));
+    const accountTotals = accounts.map(() => ({ contributions: 0, bonuses: 0, cashOut: 0, penalty: 0, withdrawals: 0, capped: 0 }));
+    // when each account's current stage started (years from today, in your age), for its rises
+    const stageStart = (i, st) => Math.max(0, Math.ceil(st.age - off[i] - s.currentAge - 1e-9));
+    // the ISA allowances used so far this year, per person (ISAs are always one person's)
+    const R = Tax.RULES;
+    const cashIsaFrom = new Date(R.cashIsaFrom).getTime();
+    const YEAR_MS = 365.25 * 24 * 3600 * 1000;
+    const ownerKey = (i) => (s.couple.enabled && accounts[i].owner === "p2" ? "p2" : "p1");
+    let used = null;
+    const freshUsed = () => ({ p1: { isa: 0, lisa: 0, cash: 0 }, p2: { isa: 0, lisa: 0, cash: 0 } });
+    // short spells: [{from, to}] in your age; `to` null when it never recovers
+    const shortSpans = [];
     let inflationIndex = 1;
     let ranOutAge = null;
     const events = [];
@@ -287,14 +323,15 @@
       if (H.loan <= 0) home.paidOffAge = s.currentAge;
     }
 
-    const totals = { contributions: 0, bonuses: 0, growth: 0, withdrawals: 0, shortfall: 0, mortgagePaid: 0, cashOut: 0 };
+    const totals = { contributions: 0, bonuses: 0, growth: 0, withdrawals: 0, shortfall: 0, mortgagePaid: 0, cashOut: 0, capped: 0 };
     let yr = freshYear();
+    used = freshUsed();
     const rows = [snapshot(0)];
 
     function freshYear() {
       return {
         contributions: 0, bonuses: 0, withdrawals: 0, shortfall: 0, otherIncome: 0,
-        mortgagePaid: 0, cashOut: 0, pay: 0, pay1: 0, pay2: 0, bonusUsed: accounts.map(() => 0),
+        mortgagePaid: 0, cashOut: 0, pay: 0, pay1: 0, pay2: 0, capped: 0, bonusUsed: accounts.map(() => 0),
         contribByAcc: accounts.map(() => 0), bonusByAcc: accounts.map(() => 0),
       };
     }
@@ -313,7 +350,7 @@
         retired: retireAge !== null && age >= retireAge,
         contributions: yr.contributions, bonuses: yr.bonuses, withdrawals: yr.withdrawals,
         otherIncome: yr.otherIncome, shortfall: yr.shortfall, mortgagePaid: yr.mortgagePaid,
-        cashOut: yr.cashOut, pay: yr.pay, pay1: yr.pay1, pay2: yr.pay2,
+        cashOut: yr.cashOut, pay: yr.pay, pay1: yr.pay1, pay2: yr.pay2, capped: yr.capped,
         contribs: yr.contribByAcc.slice(), bonusByAcc: yr.bonusByAcc.slice(),
         partnerAge: s.couple.enabled ? age + s.couple.ageGap : null,
       };
@@ -409,10 +446,32 @@
       if (!retired && !(stopContribAge !== null && age >= stopContribAge)) {
         for (let i = 0; i < accounts.length; i++) {
           const a = accounts[i];
-          if (closed[i] || a.monthly <= 0) continue;
+          if (closed[i]) continue;
           if (a.stopAge !== null && age + off[i] >= a.stopAge) continue;
+          // the stage in force: the first amount, or the latest stage that has started (by the owner's age)
+          let base = a.monthly, from = 0;
+          if (a.contribMode !== "salary") {
+            for (const st of a.stages) if (age + off[i] >= st.age - 1e-9) { base = st.monthly; from = stageStart(i, st); }
+          }
+          if (base <= 0) continue;
           const followsPay = s.income.followPay || a.contribMode === "salary"; // % of salary grows with pay
-          const c = a.monthly * (followsPay ? payFactor(incomeOf(i), yearIdx) : Math.pow(1 + a.contribGrowth / 100, yearIdx));
+          const since = Math.max(0, yearIdx - from);
+          let c = base * (followsPay ? payFactor(incomeOf(i), yearIdx) / payFactor(incomeOf(i), Math.min(from, yearIdx))
+            : Math.pow(1 + a.contribGrowth / 100, since));
+          if (s.capAllowances && Tax.ISA_TYPES.has(a.type)) {
+            const u = used[ownerKey(i)];
+            let left = R.isaAllowance - u.isa;
+            if (a.type === "lisa") left = Math.min(left, R.lisaAllowance - u.lisa);
+            const cashRule = a.type === "cashisa" && s.startDate + yearIdx * YEAR_MS >= cashIsaFrom && age + off[i] < R.cashIsaOverAge;
+            if (cashRule) left = Math.min(left, R.cashIsaAllowance - u.cash);
+            const take = Math.max(0, Math.min(c, left));
+            if (c - take > 0.005) { yr.capped += c - take; totals.capped += c - take; accountTotals[i].capped += c - take; }
+            c = take;
+            u.isa += c;
+            if (a.type === "lisa") u.lisa += c;
+            if (a.type === "cashisa") u.cash += c;
+            if (c <= 0) continue;
+          }
           let eligible = c;
           if (a.bonusCap !== null) {
             eligible = Math.max(0, Math.min(c, a.bonusCap - yr.bonusUsed[i]));
@@ -483,6 +542,11 @@
           yr.shortfall += need;
           totals.shortfall += need;
           if (ranOutAge === null) ranOutAge = age;
+          const last = shortSpans[shortSpans.length - 1];
+          if (last && last.to === null) { /* still short */ } else shortSpans.push({ from: age, to: null });
+        } else {
+          const last = shortSpans[shortSpans.length - 1];
+          if (last && last.to === null) last.to = age; // money covers spending again (e.g. a pension opened)
         }
       }
 
@@ -492,6 +556,7 @@
       if ((m + 1) % 12 === 0) {
         rows.push(snapshot(m + 1));
         yr = freshYear();
+        used = freshUsed();
       }
     }
 
@@ -511,7 +576,9 @@
       stampDuty: home.stampDuty, fees: home.fees, costsUnpaid: home.costsUnpaid,
     } : null;
 
-    return { rows, ranOutAge, totals, accountTotals, home: homeSummary, events, settings: s, accounts };
+    // runsOut: short at the end of the plan (it never recovers), as opposed to a gap before locked money opens
+    const runsOut = shortSpans.length > 0 && shortSpans[shortSpans.length - 1].to === null;
+    return { rows, ranOutAge, runsOut, shortSpans, totals, accountTotals, home: homeSummary, events, settings: s, accounts };
   }
 
   function isAccessible(account, age) {
@@ -715,7 +782,7 @@
   }
 
   const api = {
-    PRESETS, simulate, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment, affordableAge, withBuyAge,
+    PRESETS, simulate, normaliseStages, MAX_STAGES, fireNumber, fireNumberAge, earliestSustainableAge, mortgagePayment, affordableAge, withBuyAge,
     fireTypes, FIRE_TYPES, FIRE_DEFAULTS, blendedRealGrowth, PAY_SCALES, payFactor, normaliseIncome,
     spaAge: (raw) => spaAge(raw, normaliseSettings(raw)),
     normaliseAccount, normaliseSettings, Tax,

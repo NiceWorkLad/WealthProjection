@@ -398,3 +398,83 @@ test("affordableAge: earliest age the deposit target and lending limit are both 
   assert.equal(never.age, null);
   assert.equal(never.short, "both");
 });
+
+// ---------------------------------------------------------------------------
+// Contribution stages, ISA caps, growth-first withdrawals, short spells
+// ---------------------------------------------------------------------------
+
+test("stages change the monthly amount at each age, and 0 stops payments", () => {
+  const acc = { monthly: 280, growth: 0, stages: [{ age: 35, monthly: 600 }, { age: 38, monthly: 0 }] };
+  const { rows } = E.simulate([acc], base, null);
+  close(rows[1].contributions, 280 * 12); // age 30
+  close(rows[5].contributions, 280 * 12); // 34
+  close(rows[6].contributions, 600 * 12); // 35
+  close(rows[8].contributions, 600 * 12); // 37
+  close(rows[9].contributions, 0); // 38: stopped
+});
+
+test("a stage's yearly rise starts from that stage", () => {
+  const acc = { monthly: 100, growth: 0, contribGrowth: 10, stages: [{ age: 33, monthly: 500 }] };
+  const { rows } = E.simulate([acc], base, null);
+  close(rows[3].contributions, 100 * 12 * 1.1 * 1.1); // age 32, two rises
+  close(rows[4].contributions, 500 * 12); // 33: the new amount as entered
+  close(rows[5].contributions, 500 * 12 * 1.1); // 34: rising from there
+});
+
+test("stages are cleaned up: sorted, one per age, bad entries dropped", () => {
+  const st = E.normaliseStages([{ age: 50, monthly: 1 }, { age: "40", monthly: "200" }, { age: "", monthly: 5 }, { age: 45, monthly: "" }, null, { age: 40, monthly: 300 }]);
+  assert.deepEqual(st, [{ age: 40, monthly: 300 }, { age: 50, monthly: 1 }]);
+});
+
+test("capping holds ISAs to £20,000 a year per person, filling accounts in list order", () => {
+  const set = { ...base, allowanceMode: "cap", startDate: Date.UTC(2026, 11, 1) };
+  const accs = [
+    { type: "lisa", monthly: 500, growth: 0 }, // £6,000 a year → £4,000 cap
+    { type: "isa", monthly: 2000, growth: 0 }, // £24,000 → gets the £16,000 left
+  ];
+  const sim = E.simulate(accs, set, null);
+  close(sim.rows[1].contribs[0], 4000);
+  close(sim.rows[1].contribs[1], 16000);
+  close(sim.rows[1].capped, 2000 + 8000);
+  assert.ok(sim.accountTotals[1].capped > 0);
+  // without capping, everything goes in
+  const free = E.simulate(accs, { ...set, allowanceMode: "warn" }, null);
+  close(free.rows[1].contributions, 30000);
+});
+
+test("capping is per person for a couple", () => {
+  const set = { ...base, allowanceMode: "cap", couple: { enabled: true, age2: 30 } };
+  const accs = [{ type: "isa", monthly: 2000, growth: 0 }, { type: "isa", owner: "p2", monthly: 2000, growth: 0 }];
+  const sim = E.simulate(accs, set, null);
+  close(sim.rows[1].contributions, 40000);
+});
+
+test("cash ISAs are capped at £12,000 from April 2027 for under-65s", () => {
+  const set = { ...base, allowanceMode: "cap", startDate: Date.UTC(2027, 5, 1) };
+  const sim = E.simulate([{ type: "cashisa", monthly: 1500, growth: 0 }], set, null);
+  close(sim.rows[1].contributions, 12000);
+  const before = E.simulate([{ type: "cashisa", monthly: 1500, growth: 0 }], { ...set, startDate: Date.UTC(2025, 0, 1) }, null);
+  close(before.rows[1].contributions, 18000);
+});
+
+test("withdrawals come out of growth first, then what was paid in", () => {
+  // £1,000 paid in, doubles to £2,000; drawing £1,200 a year leaves the deposits showing until growth is spent
+  const set = { currentAge: 60, endAge: 63, inflation: 0, annualSpend: 1200, swr: 4 };
+  const g = E.simulate([{ balance: 1000, growth: 100 }], { ...set, annualSpend: 600 }, 60);
+  const r = g.rows[1];
+  assert.ok(r.paid[0] >= 999, `paid in should be untouched while growth covers it, got ${r.paid[0]}`);
+});
+
+test("a gap before a pension opens is a short spell, not running out", () => {
+  const set = { currentAge: 50, endAge: 70, inflation: 0, annualSpend: 12000, swr: 4 };
+  const accs = [{ balance: 12000, growth: 0 }, { balance: 500000, growth: 0, accessAge: 57 }];
+  const sim = E.simulate(accs, set, 50);
+  assert.equal(sim.runsOut, false);
+  assert.equal(sim.shortSpans.length, 1);
+  close(sim.shortSpans[0].from, 51);
+  close(sim.shortSpans[0].to, 57);
+  close(sim.ranOutAge, 51);
+  const broke = E.simulate([{ balance: 24000, growth: 0 }], set, 50);
+  assert.equal(broke.runsOut, true);
+  assert.equal(broke.shortSpans[0].to, null);
+});

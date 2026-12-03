@@ -13,6 +13,7 @@
   const MAX_ACCOUNTS = 8; // one fixed colour slot each
   const MAX_GROUPS = 8;
   const OPTIONAL = new Set(["bonusCap", "stopAge", "accessAge", "otherIncomeAge", "cashOutAge", "cashOutAmount", "cashOutPct", "buyAge", "overpayYears"]);
+  const ALLOWANCE_MODES = ["warn", "cap", "off"];
   const PRESET_FIELDS = ["growth", "fee", "bonus", "bonusCap", "stopAge", "accessAge", "earlyPenalty", "cashOutToHome", "includeInDrawdown"];
   const $ = (s, r = document) => r.querySelector(s);
   const blank = (v) => v === "" || v === null || v === undefined;
@@ -46,6 +47,7 @@
       cashOutToHome: p.cashOutToHome,
       // workplace pensions: "amount" (£ a month) or "salary" (% of salary, relief worked out)
       contribMode: "amount", penYou: 5, penEmployer: 3, penMethod: "ras", penBasis: "qualifying",
+      stages: [], // later changes to the monthly amount: [{ age, monthly }] in the owner's age; 0 stops it
       ...overrides,
     };
   }
@@ -83,7 +85,7 @@
     return {
       settings: {
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
-        currency: "£", otherIncome: 12000, otherIncomeAge: 67, ignoreAllowances: false,
+        currency: "£", otherIncome: 12000, otherIncomeAge: 67, allowanceMode: "warn",
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS, enabled: true, buyAge: 33, price: 250000, extraDeposit: 5000, costs: true },
         fire: { ...E.FIRE_DEFAULTS },
@@ -103,7 +105,7 @@
     return {
       settings: {
         currentAge: 30, endAge: 95, annualSpend: 25000, swr: 4, inflation: 2.5,
-        currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67, ignoreAllowances: false,
+        currency: state ? state.settings.currency : "£", otherIncome: 0, otherIncomeAge: 67, allowanceMode: "warn",
         retireMode: "auto", retireAge: 55,
         home: { ...HOME_DEFAULTS },
         fire: { ...E.FIRE_DEFAULTS },
@@ -137,7 +139,9 @@
     for (const k in d.settings) if (obj.settings && obj.settings[k] !== undefined) settings[k] = obj.settings[k];
     if (!["auto", "fixed", "spa", "never"].includes(settings.retireMode)) settings.retireMode = "auto";
     if (!["£", "$", "€"].includes(settings.currency)) settings.currency = "£";
-    settings.ignoreAllowances = settings.ignoreAllowances === true;
+    // ISA allowances: "warn" (default), "cap" (payments stop at the limit) or "off". Older files had ignoreAllowances.
+    const savedMode = obj.settings && obj.settings.allowanceMode;
+    settings.allowanceMode = ALLOWANCE_MODES.includes(savedMode) ? savedMode : obj.settings && obj.settings.ignoreAllowances === true ? "off" : "warn";
     // files saved before the home feature existed have no home: keep it off for them
     const savedHome = obj.settings && obj.settings.home;
     settings.home = { ...HOME_DEFAULTS, ...(savedHome && typeof savedHome === "object" ? savedHome : {}) };
@@ -174,6 +178,12 @@
       acc.name = String(acc.name).slice(0, 60);
       acc.groupId = groupIds.has(acc.groupId) ? acc.groupId : null;
       acc.open = !!acc.open;
+      acc.stages = (Array.isArray(acc.stages) ? acc.stages : []).slice(0, E.MAX_STAGES)
+        .filter((st) => st && typeof st === "object")
+        .map((st) => {
+          const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(0, x) : ""; };
+          return { age: n(st.age), monthly: n(st.monthly) };
+        });
       return acc;
     });
     G.assignSlots(accounts);
@@ -861,6 +871,7 @@
           if (inp.type === "checkbox") inp.checked = !!a[f];
           else inp.value = a[f] ?? "";
         });
+        renderStages(card, a);
         list.appendChild(card);
       }
     }
@@ -919,6 +930,16 @@
   };
 
   list.addEventListener("input", (ev) => {
+    if (ev.target.dataset.stage) {
+      const inp = ev.target;
+      const [, acc] = findAcc(inp);
+      const si = +inp.closest(".stage-row").dataset.si;
+      if (!acc || !acc.stages[si]) return;
+      edited();
+      acc.stages[si][inp.dataset.stage] = inp.value === "" ? "" : Math.max(0, parseFloat(inp.value) || 0);
+      update();
+      return;
+    }
     const inp = ev.target; const f = inp.dataset.field;
     if (!f || f === "type" || f === "groupId" || f === "owner") return;
     const [, a] = findAcc(inp);
@@ -989,12 +1010,25 @@
     if (btn.dataset.act === "remove") {
       state.accounts = state.accounts.filter((x) => x !== a);
       restructure();
+      return;
+    }
+    if (btn.dataset.act === "add-stage" || btn.dataset.act === "del-stage") {
+      edited();
+      a.stages = a.stages || [];
+      if (btn.dataset.act === "add-stage") a.stages.push({ age: stageAgeDefault(a), monthly: "" });
+      else a.stages.splice(+btn.closest(".stage-row").dataset.si, 1);
+      renderStages(card, a);
+      update();
+      const rows = card.querySelectorAll(".stage-row");
+      const focus = btn.dataset.act === "add-stage" ? rows[rows.length - 1] && $('[data-stage="monthly"]', rows[rows.length - 1]) : $('[data-act="add-stage"]', card);
+      if (focus) focus.focus();
     }
   });
 
   // ---------- toolbar ----------
   $("#exportBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ app: "WealthProjection", version: 3, ...state }, null, 2)], { type: "application/json" });
+    const appVersion = (document.querySelector('meta[name="app-version"]') || {}).content || "";
+    const blob = new Blob([JSON.stringify({ app: "WealthProjection", version: 3, appVersion, ...state }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url; link.download = `wealth-projection-${new Date().toISOString().slice(0, 10)}.json`;
@@ -1199,7 +1233,8 @@
   function scheduleFireStops() {
     clearTimeout(fireTimer);
     fireTimer = setTimeout(() => {
-      const full = E.fireTypes(state.accounts, state.settings);
+      const p = planInputs();
+      const full = E.fireTypes(p.accounts, p.settings);
       lastFire = full;
       paintFire(full, true);
       paintFullSum();
@@ -1209,6 +1244,95 @@
   // ======================================================================
   // Full-screen chart
   // ======================================================================
+
+  // ---------- the investing dial: a what-if on how much of take-home goes into the accounts ----------
+  // While it's moved, every £ a month payment (stages too) is scaled by the same factor, so the mix
+  // between accounts stays the same; ISA payments stop at the allowances. % of salary pensions are left
+  // alone (they follow your salary). Nothing changes in the plan until "Use these amounts".
+  let dial = null; // { pct } or null for the plan as it is
+  const takeHomeMonthly = () => ((+state.settings.income.pay || 0) + (isCouple() ? +state.settings.couple.income2.pay || 0 : 0)) / 12;
+  const savingNow = () => state.accounts.reduce((t, a) => t + (salaryPension(a) ? 0 : +a.monthly || 0), 0);
+  function dialBase() {
+    const th = takeHomeMonthly(), s0 = savingNow();
+    return { th, s0, byPay: th > 0, pct0: th > 0 ? (s0 / th) * 100 : 100 };
+  }
+  function dialFactor() {
+    if (!dial) return 1;
+    const b = dialBase();
+    if (b.s0 <= 0) return 1;
+    return b.byPay ? ((dial.pct / 100) * b.th) / b.s0 : dial.pct / 100;
+  }
+  /** What the projection runs on: the plan, or the plan with the dial's what-if applied. */
+  function planInputs() {
+    const k = dialFactor();
+    if (!dial || Math.abs(k - 1) < 1e-9) return { accounts: state.accounts, settings: state.settings };
+    const scale = (m) => (blank(m) ? m : (+m || 0) * k);
+    return {
+      accounts: state.accounts.map((a) => (salaryPension(a) ? a : { ...a, monthly: scale(a.monthly), stages: (a.stages || []).map((st) => ({ ...st, monthly: scale(st.monthly) })) })),
+      settings: state.settings.allowanceMode === "off" ? state.settings : { ...state.settings, allowanceMode: "cap" },
+    };
+  }
+  function paintDial(sim) {
+    const box = $("#fsDial");
+    const range = $("#rateDial");
+    const b = dialBase();
+    const off = b.s0 <= 0;
+    range.disabled = off;
+    range.max = b.byPay ? 100 : 300;
+    const v = dial ? dial.pct : Math.round(b.pct0);
+    if (document.activeElement !== range) range.value = String(Math.min(+range.max, v));
+    box.classList.toggle("moved", !!dial);
+    $("#rateApply").hidden = !dial;
+    $("#rateReset").hidden = !dial;
+    if (off) {
+      $("#rateOut").textContent = "—";
+      $("#rateSub").textContent = "Add monthly payments to your accounts to try this.";
+      return;
+    }
+    const going = b.s0 * dialFactor();
+    $("#rateOut").textContent = b.byPay ? `${v}% of take-home` : `${v}% of what you pay in`;
+    const capRow = dial ? sim.rows.find((r) => r.capped > 0.5) : null;
+    $("#rateSub").textContent = (dial ? `${fmt(going)}/mo instead of ${fmt(b.s0)}/mo` : `${fmt(b.s0)}/mo into your accounts`)
+      + (capRow ? ` · ISA limits hold back ${fmt(capRow.capped / capRow.inflationIndex)}/yr from ${ageStr(capRow.age - 1)}` : "")
+      + (b.byPay ? "" : " · add your take-home pay to see it as a share of income");
+  }
+  $("#rateDial").addEventListener("input", (ev) => {
+    const b = dialBase();
+    const pct = +ev.target.value;
+    const asPlanned = b.byPay ? pct === Math.round(b.pct0) : pct === 100;
+    dial = asPlanned ? null : { pct };
+    // one recalculation per frame while dragging, so slower phones keep up
+    if (!dialFrame) dialFrame = requestAnimationFrame(() => { dialFrame = 0; update(); });
+  });
+  let dialFrame = 0;
+  $("#rateReset").addEventListener("click", () => { dial = null; update(); $("#rateDial").focus(); });
+  $("#rateApply").addEventListener("click", () => {
+    const k = dialFactor();
+    if (!dial || k === 1) return;
+    const capped = lastResult && lastResult.sim.totals.capped > 0.5;
+    edited();
+    const round = (m) => (blank(m) ? m : Math.round((+m || 0) * k));
+    state.accounts.forEach((a) => {
+      if (salaryPension(a)) return;
+      a.monthly = round(a.monthly);
+      a.stages = (a.stages || []).map((st) => ({ ...st, monthly: round(st.monthly) }));
+    });
+    // the preview capped the ISAs; keep that, so the plan matches what was shown
+    if (capped && state.settings.allowanceMode === "warn") state.settings.allowanceMode = "cap";
+    const pct = dial.pct;
+    dial = null;
+    renderOverview();
+    renderAccounts();
+    update();
+    setStatus(dialBase().byPay ? `Your plan now puts ${Math.round(pct)}% of take-home into your accounts.` : "Your plan's monthly payments are updated.");
+  });
+  // page buttons inside full screen
+  $("#fsBar").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-fs-page]");
+    if (!b) return;
+    if (b.dataset.fsPage === "plan") goPage("plan"); // leaves full screen
+    else { setFull(false); goPage("projection"); }
+  });
   function paintFullSum() {
     const box = $("#fullSum");
     if (!lastResult || !lastFire) { box.innerHTML = ""; return; }
@@ -1224,7 +1348,7 @@
         ${cellN("Income a year", fmt(g.safeIncome), `${fmt(g.safeIncome / 12)} a month, with State Pension`)}
         ${cellN("You plan to spend", fmt(g.spend), "a year")}
         ${cellN("Money lasts", lasts, "")}
-        ${(() => { const dd = decumulation(lastResult.sim, lastResult.retireAge); return dd && dd.ranOutAge === null ? cellN(`Left at ${ageStr(dd.endAge)}`, fmt(dd.endNet), `net worth · ${fmt(dd.endInvested)} invested`) : ""; })()}
+        ${(() => { const dd = decumulation(lastResult.sim, lastResult.retireAge); return dd && !dd.runsOut ? cellN(`Left at ${ageStr(dd.endAge)}`, fmt(dd.endNet), `net worth · ${fmt(dd.endInvested)} invested`) : ""; })()}
       </div><div class="fs-btns"><button type="button" class="btn sm" data-wizard-edit>${ico("presentation")}Change my answers</button></div>`;
       return;
     }
@@ -1239,11 +1363,11 @@
       `<div class="fs-goal"><span class="k">Your goal</span><b>${esc(g.name)}</b><div class="bar"><i style="width:${Math.min(100, pct)}%"></i></div><span class="s">${pct >= 100 ? "Reached" : pct + "% there"} · need ${esc(fmt(g.number))}</span></div>`,
       cell(stopLabel, stopVal, g.key === "coast" ? `then retire at ${g.coastAge}` : g.key === "fire" ? "with money lasting to " + sim.settings.endAge : ""),
       cell("Reached at", g.key === "coast" ? `${g.coastAge}` : v(g.reachedAge), "if you keep saving"),
-      never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : bothAges(retireAge), sim.ranOutAge === null ? "money lasts" : `short from ${Math.floor(sim.ranOutAge)}`),
+      never ? cell("Plan", "Just growth", "no stop age set") : cell("Your plan stops work at", retireAge === null ? "—" : bothAges(retireAge), shortLine(sim, true)),
     ];
     if (sim.home && sim.home.startLoan > 0) cells.push(cell("Mortgage-free", v(sim.home.paidOffAge), `${fmt(sim.home.payment)} a month`));
     const dd = never ? null : decumulation(sim, retireAge);
-    if (dd) cells.push(dd.ranOutAge !== null ? cell("Runs out at", bothAges(dd.ranOutAge), "in retirement")
+    if (dd) cells.push(dd.runsOut ? cell("Runs out at", bothAges(dd.outAge), "in retirement")
       : cell(`Left at ${ageStr(dd.endAge)}`, fmt(dd.endNet), `net worth · ${fmt(dd.endInvested)} invested`));
     box.innerHTML = `<div class="fs-cells">${cells.join("")}</div>
       <div class="fs-btns"><button type="button" class="btn sm" data-wizard-edit>${ico("presentation")}Change my answers</button></div>`;
@@ -1251,6 +1375,8 @@
 
   function setFull(on) {
     const panel = $("#chartPanel");
+    // the dial is a what-if for full screen only: leaving drops it (unless it was used)
+    if (!on && dial) { dial = null; update(); }
     panel.classList.toggle("full", on);
     document.body.classList.toggle("chart-full", on);
     const btn = $("#fullBtn");
@@ -1275,8 +1401,7 @@
   let lastResult = null;
 
   function compute() {
-    const s = state.settings;
-    const accounts = state.accounts;
+    const { accounts, settings: s } = planInputs();
     let retireAge = null;
     let autoFailed = false;
     if (s.retireMode === "auto") {
@@ -1391,33 +1516,35 @@
     } else if (autoFailed) {
       tiles.push(tile("Earliest you can stop", "—", `money doesn't last to ${s.endAge} at these numbers`, true));
     } else {
-      const ok = sim.ranOutAge === null;
       tiles.push(tile(state.settings.retireMode === "auto" ? "Earliest you can stop" : state.settings.retireMode === "spa" ? "Normal retirement at" : "Stopping work at",
-        `Age ${retireAge}`, (isCouple() ? `${name2()} ${retireAge + ageGap()} · ` : "") + (ok ? `money lasts to ${s.endAge}` : `runs short from age ${ageStr(sim.ranOutAge)}`), true));
+        `Age ${retireAge}`, (isCouple() ? `${name2()} ${retireAge + ageGap()} · ` : "") + shortLine(sim), true));
     }
     const refAge = retireAge !== null && state.settings.retireMode !== "never" ? retireAge : Math.min(60, s.endAge);
     const at = rowAt(rows, refAge);
     tiles.push(tile(`Invested at ${ageStr(at.age)}`, fmt(at.total * sc(at)), `${fmt(at.accessible * sc(at))} accessible then`));
 
     const banners = [];
-    const shortRows = rows.filter((r) => r.shortfall > 0);
-    if (shortRows.length && state.settings.retireMode !== "never") {
-      const from = Math.floor(sim.ranOutAge), to = Math.floor(shortRows[shortRows.length - 1].age);
-      banners.push(to < s.endAge
-        ? `Money runs short between ages ${from} and ${to}: the accounts you can reach run dry before locked ones open. Move contributions into accounts you can reach sooner, or stop later.`
-        : `Money runs out around age ${from}. Spend less, pay in more, or stop work later.`);
+    if (sim.ranOutAge !== null && state.settings.retireMode !== "never") {
+      const sh = shortInfo(sim);
+      for (const g of sh.gaps) {
+        banners.push(`Money runs short from age ${ageStr(g.from)} to ${ageStr(g.to)}: the accounts you can reach run dry before locked ones (like a pension) open. Pay more into accounts you can reach sooner, or stop work later.`);
+      }
+      if (sh.runsOut) banners.push(`Money runs out at age ${ageStr(sh.outAge)}, and spending isn't covered from then to ${s.endAge}. Spend less, pay in more, or stop work later.`);
     }
     $("#tiles").innerHTML = tiles.join("") + banners.map((b) => `<div class="banner">${ico("info")}<span>${esc(b)}</span></div>`).join("");
 
-    lastFire = E.fireTypes(state.accounts, state.settings, { stopAges: false });
+    { const p = planInputs(); lastFire = E.fireTypes(p.accounts, p.settings, { stopAges: false }); }
     paintFire(lastFire, false);
     scheduleFireStops();
 
     paintIncome(sim);
     paintRetireStrip(sim, retireAge);
     paintOverview(sim, refAge, sc);
-    lastIssues = state.settings.ignoreAllowances ? [] : T.allowanceIssues(sim.accounts, rows, people(), new Date());
-    paintAllowances(state.settings.ignoreAllowances ? null : lastIssues);
+    const allowOff = state.settings.allowanceMode === "off";
+    lastIssues = allowOff ? [] : T.allowanceIssues(sim.accounts, rows, people(), new Date());
+    paintAllowances(allowOff ? null : lastIssues, sim);
+    paintStageNotes(sim);
+    paintDial(sim);
     paintAccountResults(sim, refAge, sc);
     paintPensions(sim);
     paintGross();
@@ -1464,7 +1591,29 @@
       lowAge: low.age, lowInvested: real(low, low.total),
       endAge: end.age, endInvested: real(end, end.total), endNet: real(end, end.netWorth), endHome: real(end, end.equity),
       ranOutAge: sim.ranOutAge,
+      ...(() => { const sh = shortInfo(sim); return { runsOut: !!(sh && sh.runsOut), outAge: sh ? sh.outAge : null, gaps: sh ? sh.gaps : [] }; })(),
     };
+  }
+
+  /**
+   * How the money holds up: null if it always covers spending. A gap is a short spell that ends
+   * (usually before a pension or LISA opens); runsOut means it's short at the end of the plan.
+   */
+  function shortInfo(sim) {
+    if (sim.ranOutAge === null) return null;
+    const spans = sim.shortSpans || [];
+    const gaps = spans.filter((x) => x.to !== null);
+    return { runsOut: !!sim.runsOut, outAge: sim.runsOut && spans.length ? spans[spans.length - 1].from : null, gaps };
+  }
+  /** One line for a tile: "money lasts to 95", "short 51–57, then lasts to 95", "runs out at 82". */
+  function shortLine(sim, brief) {
+    const end = sim.settings.endAge;
+    const sh = shortInfo(sim);
+    if (!sh) return brief ? "money lasts" : `money lasts to ${end}`;
+    const g = sh.gaps[0];
+    const gap = g ? `short ${ageStr(g.from)}–${ageStr(g.to)}` : "";
+    if (sh.runsOut) return gap ? `${gap}, runs out at ${ageStr(sh.outAge)}` : `runs out at ${ageStr(sh.outAge)}`;
+    return brief ? `${gap}, then lasts` : `${gap}, then lasts to ${end}`;
   }
 
   function paintRetireStrip(sim, retireAge) {
@@ -1473,13 +1622,15 @@
     box.hidden = !d || !state.accounts.length;
     if (!d) { box.innerHTML = ""; return; }
     const cell = (k, v, sub, cls = "") => `<div class="rs-cell ${cls}"><span class="k">${esc(k)}</span><b>${esc(v)}</b>${sub ? `<span class="s">${esc(sub)}</span>` : ""}</div>`;
-    const short = d.ranOutAge !== null;
+    const short = d.runsOut;
+    const gap = d.gaps[0];
     box.innerHTML = `<div class="rs-head"><span class="cap">Retirement · drawing down from ${esc(bothAges(d.startAge))} to ${esc(bothAges(d.endAge))}</span><span class="rs-note">today's money</span></div>
       <div class="rs-cells">
-        ${cell(`Net worth at ${ageStr(d.startAge)}`, fmt(d.startNet), `${fmt(d.startInvested)} invested, the rest your home`)}
+        ${cell(`Net worth at ${ageStr(d.startAge)}`, fmt(d.startNet), sim.home ? `${fmt(d.startInvested)} invested, the rest your home` : "all of it invested")}
         ${cell("You draw", `${fmt(d.avgDraw)}/yr`, d.avgOther > 0 ? `on average, plus ${fmt(d.avgOther)}/yr pensions & income` : "on average from savings")}
         ${cell("Lowest point", fmt(d.lowInvested), `at ${bothAges(d.lowAge)}`, d.lowInvested < 1 ? "bad" : "")}
-        ${short ? cell("Runs out at", bothAges(d.ranOutAge), "spending can't be fully covered after this", "bad")
+        ${short ? cell("Runs out at", bothAges(d.outAge), "spending can't be fully covered after this", "bad")
+          : gap ? cell(`Short ${ageStr(gap.from)}–${ageStr(gap.to)}`, `${fmt(d.endInvested)} left at ${ageStr(d.endAge)}`, "money you can reach runs dry until locked accounts open, then it lasts", "bad")
           : cell(`Left at ${ageStr(d.endAge)}`, fmt(d.endInvested), `invested · ${fmt(d.endNet)} net worth with ${fmt(d.endHome)} home`)}
       </div>`;
   }
@@ -1516,14 +1667,34 @@
     p1: { age: +state.settings.currentAge || 30 },
     p2: isCouple() ? { age: (+state.settings.currentAge || 30) + ageGap() } : null,
   });
-  function paintAllowances(issues) {
+  /** The three ways to treat the ISA limits, as a switch. */
+  function allowanceSeg() {
+    const m = state.settings.allowanceMode;
+    const b = (v, label, title) => `<button type="button" data-allow-mode="${v}" aria-pressed="${m === v}" title="${esc(title)}">${label}</button>`;
+    return `<div class="allow-mode"><span class="allow-mode-k">Over the ISA limits:</span><div class="seg" role="group" aria-label="When ISA payments go over the allowances">
+      ${b("warn", "Warn me", "Pay in what I entered and point out the years it's over")}
+      ${b("cap", "Cap at the limit", "Pay in up to the allowance each year and no more")}
+      ${b("off", "Ignore", "No checks at all")}</div></div>`;
+  }
+  function paintAllowances(issues, sim) {
     const box = $("#allowanceBox");
     if (!state.accounts.length) { box.innerHTML = ""; return; }
+    const foot = `<p class="allow-foot">Based on ${T.RULES.taxYear} rules, which can change. Amounts include yearly payment rises.</p>`;
     if (issues === null) {
-      box.innerHTML = `<p class="allow-off">ISA and pension allowance checks are off. <button type="button" class="linkish" data-allow="on">Turn them back on</button></p>`;
+      box.innerHTML = `<div class="allow-plain"><p class="allow-off">ISA and pension allowance checks are off.</p>${allowanceSeg()}</div>`;
       return;
     }
-    if (!issues.length) { box.innerHTML = ""; return; }
+    // capped: say how much is held back, from when (today's money)
+    const capRow = sim.rows.find((r) => r.capped > 0.5);
+    const capNote = capRow
+      ? `<p class="allow-cap">${ico("info")}<span>ISA payments are capped at the allowances. From age ${ageStr(capRow.age - 1)}, ${fmt(capRow.capped / capRow.inflationIndex)} a year (today's money) would go over, so it isn't paid in. If you want it invested anyway, add a general investment account for it.</span></p>`
+      : "";
+    const hasIsa = state.accounts.some((a) => T.ISA_TYPES.has(a.type));
+    if (!issues.length) {
+      // nothing over: keep the switch in reach once there's an ISA, or once someone has changed it
+      box.innerHTML = hasIsa || state.settings.allowanceMode !== "warn" ? `<div class="allow-plain">${capNote}${allowanceSeg()}</div>` : "";
+      return;
+    }
     const whose = (o) => (isCouple() ? poss(o === "p2" ? name2() : name1()) : "Your");
     const nowAge = (o) => people()[o] ? people()[o].age : 0;
     const when = (is) => (is.age > nowAge(is.owner) ? ` from age ${is.age}` : "");
@@ -1536,16 +1707,59 @@
       if (is.kind === "pension") return `${w} pensions get ${fmt(is.amount)} a year${when(is)}: above the £60,000 annual allowance, so a tax charge could apply (unless you carry forward unused allowance).`;
       return `${isCouple() ? (is.owner === "p2" ? name2() : name1()) + " is" : "You're"} ${nowAge(is.owner)}: a new Lifetime ISA can only be opened before you turn 40.`;
     };
-    box.innerHTML = `<div class="allow-warn">${ico("info")}<div><b>Allowances</b><ul>${issues.map((is) => `<li>${esc(msg(is))}</li>`).join("")}</ul>
-      <p class="allow-foot">Based on ${T.RULES.taxYear} rules, which can change. Amounts include yearly payment rises. <button type="button" class="linkish" data-allow="off">Ignore these limits</button></p></div></div>`;
+    box.innerHTML = `${capNote}<div class="allow-warn">${ico("info")}<div><b>Allowances</b><ul>${issues.map((is) => `<li>${esc(msg(is))}</li>`).join("")}</ul>
+      ${foot}${allowanceSeg()}</div></div>`;
   }
   $("#allowanceBox").addEventListener("click", (ev) => {
-    const b = ev.target.closest("[data-allow]");
-    if (!b) return;
+    const b = ev.target.closest("[data-allow-mode]");
+    if (!b || b.dataset.allowMode === state.settings.allowanceMode) return;
     edited();
-    state.settings.ignoreAllowances = b.dataset.allow === "off";
+    state.settings.allowanceMode = b.dataset.allowMode;
     update();
+    const again = $(`#allowanceBox [data-allow-mode="${b.dataset.allowMode}"]`);
+    if (again) again.focus();
   });
+
+  // ---------- contribution stages (on each account card) ----------
+  const stageAgeDefault = (a) => {
+    const last = (a.stages || []).filter((st) => !blank(st.age)).map((st) => +st.age);
+    const own = (+state.settings.currentAge || 30) + offOf(a);
+    return last.length ? Math.max(...last) + 5 : own + 5;
+  };
+  function renderStages(card, a) {
+    const box = $(".stages", card);
+    if (!box) return;
+    const rows = (a.stages || []).map((st, i) => `<div class="stage-row" data-si="${i}">
+        <label class="field">From age<input type="number" data-stage="age" min="0" max="110" step="1" value="${esc(st.age)}"></label>
+        <label class="field">Pay a month<span class="money"><span class="cur">${esc(cur())}</span><input type="number" data-stage="monthly" min="0" step="10" placeholder="0 stops it" value="${esc(st.monthly)}"></span></label>
+        <button type="button" class="icon danger" data-act="del-stage" aria-label="Remove this change">${ico("x")}</button>
+      </div>`).join("");
+    $(".stage-list", box).innerHTML = rows;
+    $('[data-act="add-stage"]', box).hidden = (a.stages || []).length >= E.MAX_STAGES;
+  }
+  /** The summary under each card's stages ("£280 now → £600 from 35 → stops at 55"), and hiding them for % of salary pensions. */
+  function paintStageNotes(sim) {
+    list.querySelectorAll(".account").forEach((card) => {
+      const i = state.accounts.findIndex((x) => x.id === +card.dataset.id);
+      const a = state.accounts[i];
+      const box = $(".stages", card);
+      if (!a || !box) return;
+      box.hidden = salaryPension(a);
+      const note = $(".stage-sum", box);
+      const st = E.normaliseStages(a.stages);
+      if (!st.length) { note.textContent = ""; return; }
+      const own = (+state.settings.currentAge || 30) + offOf(a);
+      const amt = (m) => (m > 0 ? `${fmt(m)}/mo` : "stops");
+      const parts = [`${fmt(+a.monthly || 0)}/mo now`].concat(st.map((x) => `${amt(x.monthly)} ${x.monthly > 0 ? "from" : "at"} ${x.age}`));
+      const stop = blank(a.stopAge) ? null : +a.stopAge;
+      const notes = [];
+      if (st.some((x) => x.age <= own)) notes.push(`A change at ${own} or younger starts straight away.`);
+      if (stop !== null && st.some((x) => x.age >= stop)) notes.push(`Payments stop at ${stop} (Stop paying in), so changes from then don't apply.`);
+      const capped = sim.accountTotals[i] && sim.accountTotals[i].capped > 0.5;
+      if (capped) notes.push("Some of it is held back by the ISA cap.");
+      note.textContent = parts.join(" → ") + (notes.length ? ". " + notes.join(" ") : "");
+    });
+  }
 
   // ---------- pensions: % of salary, tax relief, salary sacrifice ----------
   const TAX_NOTE = `Tax figures are a rough guide using ${T.RULES.taxYear} rates for England, Wales and Northern Ireland (Scotland's income tax differs). Check your payslip or pension provider.`;
@@ -1829,6 +2043,7 @@
       // above zero is net worth only when equity is in the stack; otherwise it's just investments
       totalLabel: showEquity ? "Net worth" : sim.home ? "Invested" : "Total",
       ranOutAge: never ? null : sim.ranOutAge,
+      shortSpans: never ? [] : sim.shortSpans,
       fmt, fmtShort,
       tooltipExtra: sim.home ? (i, k) => {
         const r = rows[i];
@@ -1996,6 +2211,24 @@
     homePayment: () => (lastResult && lastResult.sim.home ? lastResult.sim.home.payment : 0),
     paysDeposit: (a) => paysDeposit(a),
   };
+
+  // ---------- version marker: "v1.1", with a dot when it changed since your last visit ----------
+  (function version() {
+    const meta = document.querySelector('meta[name="app-version"]');
+    const link = $("#verLink");
+    if (!meta || !link) return;
+    const v = meta.content;
+    const KEY = "wealthprojection:seen-version";
+    let seen = null, returning = false;
+    try { seen = localStorage.getItem(KEY); returning = !!localStorage.getItem(STORE_KEY); } catch (_) { /* no storage */ }
+    link.textContent = "v" + v.replace(/\.0$/, "");
+    const isNew = seen ? seen !== v : returning && !state.demo;
+    link.classList.toggle("new", isNew);
+    link.title = isNew ? `What's new in version ${v}` : `Version ${v}: see what's changed`;
+    const mark = () => { try { localStorage.setItem(KEY, v); } catch (_) { /* ignore */ } };
+    if (!isNew) mark();
+    link.addEventListener("click", mark);
+  })();
 
   bindSettings();
   renderFireList();

@@ -235,13 +235,13 @@ feedback API in `feedback-api/`, at `https://feedback.whittleadams.com`. The end
 `feedback-api/server.js` is one file with no dependencies (Node's built-in `http` and `sqlite`),
 deployed with Kamal next to the other apps on srv-01, with the database on the `wealth_feedback_data` volume.
 
-- `https://feedback.whittleadams.com/admin`: sign in with the admin password to read feedback, filter
+- `https://feedback.whittleadams.com/admin`: sign in with the admin username and password to read feedback, filter
   by Unread / Bugs / Ideas / Other, mark read, delete, or export everything as JSON.
 - Feedback older than 12 months is deleted automatically (`RETENTION_DAYS`), and the admin page can search by email or
   message to answer privacy requests.
 - Safety: only the Wealth Projection site may post (CORS), 5 posts per IP per 10 minutes and 300 a
   day in total, a hidden honeypot field for bots, size and format checks on every field, and no IP
-  addresses stored. The admin side has a timing-safe password check, a lockout after 5 wrong tries
+  addresses stored. The admin side has a timing-safe username and password check, a 5-minute lockout after 5 wrong tries
   (20 an hour across everyone), a 12-hour `HttpOnly`, `Secure`, `SameSite=Strict` session cookie,
   an Origin check on every action, and a no-script CSP. Messages are always shown escaped.
 
@@ -249,11 +249,12 @@ First deploy:
 
 ```sh
 cd feedback-api
+printf '%s' yourname > config/admin_user.key         # your admin username (gitignored); case doesn't matter
 openssl rand -base64 24 > config/admin_password.key   # your admin password (gitignored); 12+ characters
 kamal setup                                         # later: kamal deploy
 ```
 
-To change the password, edit `config/admin_password.key` and run `kamal deploy`. `kamal logs` follows the log.
+To change the username or password, edit `config/admin_user.key` or `config/admin_password.key`, commit any code changes (Kamal builds from the last commit), and run `kamal deploy`. `kamal logs` follows the log.
 
 ## Legal and privacy
 

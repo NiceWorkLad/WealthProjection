@@ -4,10 +4,11 @@ const assert = require("node:assert/strict");
 const { createApp, validate } = require("../feedback-api/server.js");
 
 const ORIGIN = "https://wealth-projection.whittleadams.com";
+const USER = "louis";
 const PASSWORD = "correct-horse-battery";
 
 async function start(opts = {}) {
-  const server = createApp({ adminPassword: PASSWORD, dbPath: ":memory:", allowedOrigins: ORIGIN, secureCookie: false, trustProxy: false, ...opts });
+  const server = createApp({ adminUser: USER, adminPassword: PASSWORD, dbPath: ":memory:", allowedOrigins: ORIGIN, secureCookie: false, trustProxy: false, ...opts });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const host = base.replace("http://", "");
@@ -17,11 +18,11 @@ async function start(opts = {}) {
 const submit = (base, body, headers = {}) =>
   fetch(`${base}/api/feedback`, { method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN, ...headers }, body: JSON.stringify(body) });
 
-async function login(app, password = PASSWORD) {
+async function login(app, password = PASSWORD, username = USER) {
   const res = await fetch(`${app.base}/admin/login`, {
     method: "POST", redirect: "manual",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: app.self },
-    body: new URLSearchParams({ password }),
+    body: new URLSearchParams({ username, password }),
   });
   const set = res.headers.get("set-cookie");
   return { res, cookie: set ? set.split(";")[0] : null };
@@ -38,7 +39,8 @@ test("validate accepts good input and rejects bad", () => {
 });
 
 test("refuses to start without a strong admin password", () => {
-  assert.throws(() => createApp({ adminPassword: "short", dbPath: ":memory:" }));
+  assert.throws(() => createApp({ adminUser: USER, adminPassword: "short", dbPath: ":memory:" }));
+  assert.throws(() => createApp({ adminPassword: PASSWORD, dbPath: ":memory:" }), /ADMIN_USER/);
 });
 
 test("feedback: CORS, honeypot, validation and storage", async () => {
@@ -86,10 +88,16 @@ test("admin needs a login, and locks out after repeated wrong passwords", async 
     assert.equal(anon.headers.get("location"), "/admin/login");
     assert.equal((await fetch(`${app.base}/admin/export.json`, { redirect: "manual" })).status, 303);
 
-    for (let i = 0; i < 5; i++) assert.equal((await login(app, "wrong")).res.status, 401);
+    const wrongUser = await login(app, PASSWORD, "someone");
+    assert.equal(wrongUser.res.status, 401);
+    assert.equal(wrongUser.cookie, null);
+    assert.equal((await login(app, PASSWORD, `  ${USER.toUpperCase()} `)).res.status, 303); // username ignores case and spaces
+    for (let i = 0; i < 4; i++) assert.equal((await login(app, "wrong")).res.status, 401);
     const locked = await login(app); // even the right password is refused while locked out
     assert.equal(locked.res.status, 429);
     assert.equal(locked.cookie, null);
+    const retry = Number(locked.res.headers.get("retry-after"));
+    assert.ok(retry > 0 && retry <= 300, `Retry-After ${retry}`);
   } finally { await app.close(); }
 });
 
